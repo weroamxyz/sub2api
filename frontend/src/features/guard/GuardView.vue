@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import { roamGuardAPI } from './api'
+import { guardAPI } from './api'
 import type {
   ActionResult,
   ActionTarget,
@@ -33,10 +33,11 @@ const { t, te, locale } = useI18n()
 const tabs = ['overview', 'requests', 'runtime', 'policy'] as const
 const activeTab = ref<(typeof tabs)[number]>('overview')
 const policySample = ref('')
+const policyPlatform = ref<'anthropic' | 'openai' | 'antigravity'>('anthropic')
 const policyVisited = ref(false)
 watch(activeTab, value => { if (value === 'policy') policyVisited.value = true })
 const policyRefresh = ref(0)
-function sandbox(sample: string) { policySample.value = sample; activeTab.value = 'policy'; eventId.value = null }
+function sandbox(sample: string, platform: string) { policySample.value = sample; if (['anthropic', 'openai', 'antigravity'].includes(platform)) policyPlatform.value = platform as typeof policyPlatform.value; activeTab.value = 'policy'; eventId.value = null }
 const range = ref<TimeRange>('24h'),
   platform = ref('')
 const window = ref(resolveTimeWindow(range.value))
@@ -56,7 +57,7 @@ let currentRequest: AbortController | undefined
 let poll: ReturnType<typeof setInterval> | undefined
 let serial = 0
 const label = (group: string, value: string) =>
-  te(`admin.roamGuard.${group}.${value}`) ? t(`admin.roamGuard.${group}.${value}`) : value
+  te(`admin.guard.${group}.${value}`) ? t(`admin.guard.${group}.${value}`) : value
 
 async function loadActive() {
   currentRequest?.abort()
@@ -71,7 +72,7 @@ async function loadActive() {
     result.value = { items: [], total: 0, page: page.value, page_size: pageSize.value, pages: 0 }
   try {
     if (tab === 'overview') {
-      const data = await roamGuardAPI.getOverview(
+      const data = await guardAPI.getOverview(
         { ...window.value, ...(platform.value ? { platform: platform.value } : {}) },
         controller.signal
       )
@@ -83,18 +84,18 @@ async function loadActive() {
         page.value,
         pageSize.value
       )
-      const data = await roamGuardAPI.listRequests(query, controller.signal)
+      const data = await guardAPI.listRequests(query, controller.signal)
       if (version === serial) result.value = data
     } else {
-      const data = await roamGuardAPI.getRuntime(controller.signal)
+      const data = await guardAPI.getRuntime(controller.signal)
       if (version === serial) runtime.value = data
     }
   } catch (err) {
     if (!controller.signal.aborted && version === serial) {
       error.value =
         err instanceof Error && err.message === 'invalid_id'
-          ? t('admin.roamGuard.invalidID')
-          : t('admin.roamGuard.loadFailed')
+          ? t('admin.guard.invalidID')
+          : t('admin.guard.loadFailed')
       if (tab === 'overview') overview.value = null
       else if (tab === 'runtime') runtime.value = null
       else result.value = { items: [], total: 0, page: page.value, page_size: pageSize.value, pages: 0 }
@@ -118,7 +119,7 @@ function tabKeydown(event: KeyboardEvent, index: number) {
         ? tabs.length - 1
         : (index + offset + tabs.length) % tabs.length
   activeTab.value = tabs[target]!
-  document.getElementById(`roamguard-tab-${activeTab.value}`)?.focus()
+  document.getElementById(`guard-tab-${activeTab.value}`)?.focus()
 }
 watch(range, () => {
   page.value = 1
@@ -153,8 +154,8 @@ function completed(result: ActionResult) {
   actionTarget.value = null
   message.value =
     result.account_schedulable === false
-      ? t('admin.roamGuard.releasedUnschedulable')
-      : t('admin.roamGuard.actionSucceeded')
+      ? t('admin.guard.releasedUnschedulable')
+      : t('admin.guard.actionSucceeded')
   detailRefresh.value++
   refresh()
 }
@@ -178,54 +179,54 @@ onBeforeUnmount(() => {
             {{ t('nav.securityAudit') }}
           </p>
           <h1 class="mt-1 text-2xl font-semibold text-gray-950 dark:text-white">
-            {{ t('admin.roamGuard.title') }}
+            {{ t('admin.guard.title') }}
           </h1>
           <p class="mt-2 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
-            {{ t('admin.roamGuard.description') }}
+            {{ t('admin.guard.description') }}
           </p>
         </div>
         <div class="flex flex-wrap items-end gap-2">
           <label class="text-xs text-gray-600 dark:text-gray-300"
-            >{{ t('admin.roamGuard.timeRange')
-            }}<select v-model="range" class="input mt-1 block" :aria-label="t('admin.roamGuard.timeRange')">
+            >{{ t('admin.guard.timeRange')
+            }}<select v-model="range" class="input mt-1 block" :aria-label="t('admin.guard.timeRange')">
               <option v-for="item in ['1h', '24h', '7d']" :key="item" :value="item">
-                {{ t(`admin.roamGuard.ranges.${item}`) }}
+                {{ t(`admin.guard.ranges.${item}`) }}
               </option>
             </select></label
           >
           <label class="text-xs text-gray-600 dark:text-gray-300"
-            >{{ t('admin.roamGuard.fields.platform')
+            >{{ t('admin.guard.fields.platform')
             }}<select
               v-model="platform"
               class="input mt-1 block"
-              :aria-label="t('admin.roamGuard.globalPlatform')"
+              :aria-label="t('admin.guard.globalPlatform')"
             >
-              <option value="">{{ t('admin.roamGuard.all') }}</option>
+              <option value="">{{ t('admin.guard.all') }}</option>
               <option v-for="item in PLATFORMS" :key="item" :value="item">
-                {{ t(`admin.roamGuard.platforms.${item}`) }}
+                {{ t(`admin.guard.platforms.${item}`) }}
               </option>
             </select></label
           >
           <button class="btn btn-secondary" :disabled="loading" @click="refresh">
-            {{ t('admin.roamGuard.refresh') }}
+            {{ t('admin.guard.refresh') }}
           </button>
         </div>
       </header>
-      <div class="flex flex-wrap gap-2" role="tablist" :aria-label="t('admin.roamGuard.title')">
+      <div class="flex flex-wrap gap-2" role="tablist" :aria-label="t('admin.guard.title')">
         <button
           v-for="(tab, index) in tabs"
-          :id="`roamguard-tab-${tab}`"
+          :id="`guard-tab-${tab}`"
           :key="tab"
           class="btn"
           :class="activeTab === tab ? 'btn-primary' : 'btn-secondary'"
           role="tab"
           :tabindex="activeTab === tab ? 0 : -1"
           :aria-selected="activeTab === tab"
-          :aria-controls="`roamguard-panel-${tab}`"
+          :aria-controls="`guard-panel-${tab}`"
           @click="activeTab = tab"
           @keydown="tabKeydown($event, index)"
         >
-          {{ t(`admin.roamGuard.tabs.${tab}`) }}
+          {{ t(`admin.guard.tabs.${tab}`) }}
         </button>
       </div>
       <p
@@ -241,29 +242,29 @@ onBeforeUnmount(() => {
         class="rounded-xl bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300"
       >
         {{ error }}
-        <button class="ml-2 underline" @click="loadActive">{{ t('admin.roamGuard.retry') }}</button>
+        <button class="ml-2 underline" @click="loadActive">{{ t('admin.guard.retry') }}</button>
       </div>
       <p v-if="loading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
-        {{ t('admin.roamGuard.loading') }}
+        {{ t('admin.guard.loading') }}
       </p>
       <section
         v-if="activeTab === 'overview' && overview"
-        id="roamguard-panel-overview"
+        id="guard-panel-overview"
         role="tabpanel"
-        aria-labelledby="roamguard-tab-overview"
+        aria-labelledby="guard-tab-overview"
         class="space-y-5"
         :aria-busy="loading"
       >
         <p class="text-xs text-gray-500 dark:text-gray-400">
           {{ formatTime(overview.window.start_time, locale) }} —
-          {{ formatTime(overview.window.end_time, locale) }} · {{ t('admin.roamGuard.asOf') }}
+          {{ formatTime(overview.window.end_time, locale) }} · {{ t('admin.guard.asOf') }}
           {{ formatTime(overview.as_of, locale) }}
         </p>
         <OverviewCards :kpis="overview.kpis" />
         <TrendChart :buckets="overview.trends" />
         <div class="grid gap-5 xl:grid-cols-3">
           <section class="card p-5">
-            <h2 class="mb-4 font-semibold dark:text-white">{{ t('admin.roamGuard.topTenants') }}</h2>
+            <h2 class="mb-4 font-semibold dark:text-white">{{ t('admin.guard.topTenants') }}</h2>
             <ol class="space-y-4">
               <li
                 v-for="tenant in overview.top_tenants"
@@ -286,17 +287,17 @@ onBeforeUnmount(() => {
                 <span class="shrink-0 text-right tabular-nums"
                   >{{ tenant.triggered_requests }}
                   <p class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ t('admin.roamGuard.blockedCount', { count: tenant.blocked_requests }) }}
+                    {{ t('admin.guard.blockedCount', { count: tenant.blocked_requests }) }}
                   </p></span
                 >
               </li>
             </ol>
             <p v-if="!overview.top_tenants.length" class="text-sm text-gray-500 dark:text-gray-400">
-              {{ t('admin.roamGuard.empty') }}
+              {{ t('admin.guard.empty') }}
             </p>
           </section>
           <section class="card p-5">
-            <h2 class="mb-4 font-semibold dark:text-white">{{ t('admin.roamGuard.topCategories') }}</h2>
+            <h2 class="mb-4 font-semibold dark:text-white">{{ t('admin.guard.topCategories') }}</h2>
             <ol class="space-y-3">
               <li
                 v-for="item in overview.top_categories"
@@ -313,11 +314,11 @@ onBeforeUnmount(() => {
               </li>
             </ol>
             <p v-if="!overview.top_categories.length" class="text-sm text-gray-500 dark:text-gray-400">
-              {{ t('admin.roamGuard.empty') }}
+              {{ t('admin.guard.empty') }}
             </p>
           </section>
           <section class="card p-5">
-            <h2 class="mb-4 font-semibold dark:text-white">{{ t('admin.roamGuard.topRules') }}</h2>
+            <h2 class="mb-4 font-semibold dark:text-white">{{ t('admin.guard.topRules') }}</h2>
             <ol class="space-y-3">
               <li
                 v-for="item in overview.top_rules"
@@ -329,28 +330,28 @@ onBeforeUnmount(() => {
               </li>
             </ol>
             <p v-if="!overview.top_rules.length" class="text-sm text-gray-500 dark:text-gray-400">
-              {{ t('admin.roamGuard.empty') }}
+              {{ t('admin.guard.empty') }}
             </p>
           </section>
         </div>
         <section class="card p-5">
-          <h2 class="mb-3 font-semibold dark:text-white">{{ t('admin.roamGuard.runtime.title') }}</h2>
+          <h2 class="mb-3 font-semibold dark:text-white">{{ t('admin.guard.runtime.title') }}</h2>
           <div class="grid grid-cols-2 gap-4 text-sm dark:text-gray-200 sm:grid-cols-4">
             <p v-for="(count, key) in overview.runtime_summary" :key="key">
-              {{ t(`admin.roamGuard.runtimeSummary.${key}`)
+              {{ t(`admin.guard.runtimeSummary.${key}`)
               }}<strong class="ml-2 tabular-nums">{{ count }}</strong>
             </p>
           </div>
           <button class="btn btn-secondary btn-sm mt-4" @click="activeTab = 'runtime'">
-            {{ t('admin.roamGuard.tabs.runtime') }}
+            {{ t('admin.guard.tabs.runtime') }}
           </button>
         </section>
       </section>
       <section
         v-if="activeTab === 'requests'"
-        id="roamguard-panel-requests"
+        id="guard-panel-requests"
         role="tabpanel"
-        aria-labelledby="roamguard-tab-requests"
+        aria-labelledby="guard-tab-requests"
         class="space-y-5"
       >
         <TriggerFiltersPanel :filters="filters" :loading="loading" @apply="applyFilters" />
@@ -364,9 +365,9 @@ onBeforeUnmount(() => {
       </section>
       <section
         v-if="activeTab === 'runtime' && runtime"
-        id="roamguard-panel-runtime"
+        id="guard-panel-runtime"
         role="tabpanel"
-        aria-labelledby="roamguard-tab-runtime"
+        aria-labelledby="guard-tab-runtime"
         :aria-busy="loading"
       >
         <RuntimeGovernancePanel
@@ -376,8 +377,8 @@ onBeforeUnmount(() => {
           @view="eventId = $event"
         />
       </section>
-      <section v-show="activeTab === 'policy'" id="roamguard-panel-policy" role="tabpanel" aria-labelledby="roamguard-tab-policy">
-        <PolicyCenterPanel v-if="policyVisited" :sample="policySample" :refresh-token="policyRefresh" />
+      <section v-show="activeTab === 'policy'" id="guard-panel-policy" role="tabpanel" aria-labelledby="guard-tab-policy">
+        <PolicyCenterPanel v-if="policyVisited" :sample="policySample" :sample-platform="policyPlatform" :refresh-token="policyRefresh" />
       </section>
     </div>
     <TriggerDetailDrawer

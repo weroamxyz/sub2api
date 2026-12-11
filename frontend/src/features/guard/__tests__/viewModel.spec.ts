@@ -16,7 +16,7 @@ import {
 } from '../viewModel'
 import { now, overview, runtime } from './fixtures'
 
-describe('RoamGuard view model', () => {
+describe('Guard view model', () => {
   it('offers the stages, decisions and extended categories emitted by the backend', () => {
     expect(STAGES).toEqual(['ingress', 'upstream', 'terminal', 'lease', 'egress'])
     expect(DECISIONS).toEqual(['observe', 'block_request', 'throttle', 'quarantine_tenant', 'quarantine_account'])

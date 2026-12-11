@@ -13,7 +13,7 @@ const { t, te } = useI18n()
           ? 'border-amber-300 text-amber-700 dark:text-amber-300'
           : 'border-gray-300 text-gray-600 dark:text-gray-300'
     "
-    :title="te(`admin.roamGuard.trust.${trust}`) ? t(`admin.roamGuard.trust.${trust}`) : trust"
+    :title="te(`admin.guard.trust.${trust}`) ? t(`admin.guard.trust.${trust}`) : trust"
     >{{ trust || '—' }}</span
   >
 </template>

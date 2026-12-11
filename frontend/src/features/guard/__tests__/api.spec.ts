@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@/api/client', () => ({ apiClient: client }))
-import { roamGuardAPI as api } from '../api'
+import { guardAPI as api } from '../api'
 import { detail, evidence, overview, runtime } from './fixtures'
 import { resolveTimeWindow } from '../viewModel'
 
-describe('RoamGuard REST contract', () => {
+describe('Guard REST contract', () => {
   beforeEach(() => {
     client.get.mockReset()
     client.post.mockReset()
@@ -16,7 +16,7 @@ describe('RoamGuard REST contract', () => {
     const params = { ...resolveTimeWindow('24h'), platform: 'openai', category: 'cyber', api_key_id: 1 }
     client.get.mockResolvedValue({ data })
     expect(await api.getOverview(params, signal)).toBe(data)
-    expect(client.get).toHaveBeenCalledWith('/admin/roamguard/overview', { params, signal })
+    expect(client.get).toHaveBeenCalledWith('/admin/guard/overview', { params, signal })
   })
   it('preserves the paginated data object without introducing a second envelope', async () => {
     const data = { items: [detail().event], total: 1, page: 1, page_size: 20, pages: 1 }
@@ -37,7 +37,7 @@ describe('RoamGuard REST contract', () => {
     }
     client.get.mockResolvedValue({ data })
     expect(await api.listRequests(params)).toBe(data)
-    expect(client.get).toHaveBeenCalledWith('/admin/roamguard/requests', { params, signal: undefined })
+    expect(client.get).toHaveBeenCalledWith('/admin/guard/requests', { params, signal: undefined })
   })
   it('encodes event identifiers and supports cancellation of detail/evidence/runtime reads', async () => {
     const signal = new AbortController().signal
@@ -47,11 +47,11 @@ describe('RoamGuard REST contract', () => {
     ] as const) {
       client.get.mockResolvedValue({ data })
       expect(await method('a/b c', signal)).toBe(data)
-      expect(client.get).toHaveBeenLastCalledWith(`/admin/roamguard${path}`, { signal })
+      expect(client.get).toHaveBeenLastCalledWith(`/admin/guard${path}`, { signal })
     }
     client.get.mockResolvedValue({ data: runtime() })
     await api.getRuntime(signal)
-    expect(client.get).toHaveBeenLastCalledWith('/admin/roamguard/runtime', { signal })
+    expect(client.get).toHaveBeenLastCalledWith('/admin/guard/runtime', { signal })
   })
   it.each([
     ['deny', 'denies', 'release'],
@@ -68,7 +68,7 @@ describe('RoamGuard REST contract', () => {
       }
       client.post.mockResolvedValue({ data: result })
       expect(await api.applyGovernanceAction(kind, 'id/1', payload)).toBe(result)
-      expect(client.post).toHaveBeenCalledWith(`/admin/roamguard/${resource}/id%2F1/${action}`, payload)
+      expect(client.post).toHaveBeenCalledWith(`/admin/guard/${resource}/id%2F1/${action}`, payload)
     }
   )
   it('propagates stale-version errors without automatic mutation retries', async () => {

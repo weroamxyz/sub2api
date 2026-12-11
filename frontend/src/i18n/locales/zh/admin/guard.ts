@@ -1,6 +1,6 @@
 export default {
-  roamGuard: {
-    title: 'RoamGuard 风控',
+  guard: {
+    title: '风控与租约卫士',
     description: '风险信号、租户亲和与实时治理',
     trend: '分类触发趋势',
     trendHint: '按风险分类计数；同一请求可能命中多个分类。',
@@ -31,7 +31,7 @@ export default {
     actionInactive: '该限制已失效，请刷新查看最新状态。',
     actionSucceeded: '操作已完成，实时状态已刷新。',
     releasedUnschedulable: '隔离已解除；账号因其他原因仍不可调度。',
-    loadFailed: '无法加载 RoamGuard 数据，请重试。',
+    loadFailed: '无法加载 Guard 数据，请重试。',
     invalidID: 'API Key ID 和账号 ID 必须为正整数。',
     detailFailed: '无法加载事件详情。',
     evidenceFailed: '无法加载证据。',
@@ -67,8 +67,20 @@ export default {
       runtime: '实时租约与治理',
     },
     policy: {
+      agent_lenientHint: "10次/10分钟，冻结15分钟，并发3；本地文本、跑批和重放检测关闭。",
+      agent_balancedHint: "5次/10分钟，冻结30分钟，并发2；本地文本、跑批和重放检测关闭。",
+      agent_strictHint: "3次/10分钟，冻结60分钟，并发1；跑批和重放仅观察。",
+
+      platformConfiguration: "三平台独立配置",
+      anthropic: "Claude (Anthropic)",
+      openai: "Codex (OpenAI)",
+      antigravity: "Antigravity (Google)",
+      independent: "三个平台的预设、阈值、拦截规则与运行时冻结完全独立，修改某一平台不会影响其他两个平台。",
+      agentHint: "默认关闭本地文本/跑批拦截以防误伤 Agent 工具循环，仅开启粘性租约、拒绝禁重放与终态单号隔离。",
+      exportAll: "导出全部平台样本（未勾选则仅当前平台）",
+
       presets: '选择防护档位',
-      scope: '策略对全部平台生效；顶部时间与平台筛选不限制本页',
+      scope: '策略按下方平台独立配置；顶部时间与平台筛选不限制本页',
       version: '版本 {version}',
       lenient: '宽松档',
       balanced: '均衡档',
@@ -124,7 +136,7 @@ export default {
       conflict: '策略版本已更新。请刷新策略、重新审阅后保存。',
       saveFailed: '保存失败，请检查校验结果',
       importHint:
-        '支持 roamguard.policy_pack.v1 或包含 rules / thresholds 的对象。规则合并到当前草稿，不直接生效；内置规则不可覆盖。',
+        '支持 sub2api.guard.policy_pack.v1 或包含 rules / thresholds 的对象。规则合并到当前草稿，不直接生效；内置规则不可覆盖。',
       file: '选择 JSON 文件（最大2MB）',
       json: '规则包 JSON',
       forceObserve: '导入规则强制先设为仅观察，防误杀（推荐）',

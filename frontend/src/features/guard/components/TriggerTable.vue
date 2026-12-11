@@ -7,7 +7,7 @@ defineProps<{ result: RequestPage; loading?: boolean }>()
 const emit = defineEmits<{ view: [id: string]; page: [page: number]; pageSize: [size: number] }>()
 const { t, te, locale } = useI18n()
 const label = (group: string, value: string) =>
-  te(`admin.roamGuard.${group}.${value}`) ? t(`admin.roamGuard.${group}.${value}`) : value
+  te(`admin.guard.${group}.${value}`) ? t(`admin.guard.${group}.${value}`) : value
 </script>
 <template>
   <section class="card overflow-hidden" :aria-busy="loading">
@@ -21,9 +21,9 @@ const label = (group: string, value: string) =>
               scope="col"
               class="p-4"
             >
-              {{ t(`admin.roamGuard.fields.${field}`) }}
+              {{ t(`admin.guard.fields.${field}`) }}
             </th>
-            <th scope="col" class="p-4">{{ t('admin.roamGuard.details') }}</th>
+            <th scope="col" class="p-4">{{ t('admin.guard.details') }}</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
@@ -72,16 +72,16 @@ const label = (group: string, value: string) =>
               <button
                 type="button"
                 class="btn btn-secondary btn-sm"
-                :aria-label="`${t('admin.roamGuard.details')} ${item.event_id}`"
+                :aria-label="`${t('admin.guard.details')} ${item.event_id}`"
                 @click="emit('view', item.event_id)"
               >
-                {{ t('admin.roamGuard.details') }}
+                {{ t('admin.guard.details') }}
               </button>
             </td>
           </tr>
           <tr v-if="!result.items.length">
             <td colspan="7" class="p-10 text-center text-gray-500 dark:text-gray-400">
-              {{ loading ? t('admin.roamGuard.loading') : t('admin.roamGuard.empty') }}
+              {{ loading ? t('admin.guard.loading') : t('admin.guard.empty') }}
             </td>
           </tr>
         </tbody>
@@ -91,7 +91,7 @@ const label = (group: string, value: string) =>
       class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 p-4 text-sm dark:border-dark-700 dark:text-gray-200"
     >
       <span>{{
-        t('admin.roamGuard.pagination', {
+        t('admin.guard.pagination', {
           total: result.total,
           page: result.page,
           pages: Math.max(1, result.pages),
@@ -102,7 +102,7 @@ const label = (group: string, value: string) =>
           class="input"
           :value="result.page_size"
           :disabled="loading"
-          :aria-label="t('admin.roamGuard.pageSize')"
+          :aria-label="t('admin.guard.pageSize')"
           @change="emit('pageSize', Number(($event.target as HTMLSelectElement).value))"
         >
           <option v-for="size in [20, 50, 100]" :key="size" :value="size">{{ size }}</option>
@@ -112,14 +112,14 @@ const label = (group: string, value: string) =>
           :disabled="loading || result.page <= 1"
           @click="emit('page', result.page - 1)"
         >
-          {{ t('admin.roamGuard.previous') }}
+          {{ t('admin.guard.previous') }}
         </button>
         <button
           class="btn btn-secondary btn-sm"
           :disabled="loading || result.page >= result.pages"
           @click="emit('page', result.page + 1)"
         >
-          {{ t('admin.roamGuard.next') }}
+          {{ t('admin.guard.next') }}
         </button>
       </div>
     </footer>

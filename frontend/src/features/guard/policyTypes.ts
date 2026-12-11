@@ -1,3 +1,4 @@
+export type GuardPlatform = 'anthropic' | 'openai' | 'antigravity'
 export type PolicyMode = 'off' | 'observe' | 'block'
 export type PolicyPreset = 'lenient' | 'balanced' | 'strict' | 'custom'
 export interface PolicyThresholds {
@@ -8,7 +9,7 @@ export interface PolicyThresholds {
   simhash_burst_limit: number
   simhash_burst_rpm: number
   simhash_similarity_percent: number
-  taint_replay_mode: 'observe' | 'block'
+  taint_replay_mode: PolicyMode
   tenant_cap: number
 }
 export interface PolicyRule {
@@ -24,11 +25,12 @@ export interface PolicyRule {
   max_distance: number
   description: string
 }
-export interface PolicyDraft {
+export interface PlatformPolicy {
   preset: PolicyPreset
   thresholds: PolicyThresholds
   rules: PolicyRule[]
 }
+export interface PolicyDraft { platforms: Record<GuardPlatform, PlatformPolicy> }
 export interface PolicyDocument extends PolicyDraft {
   version: number
   updated_at: string
@@ -40,12 +42,14 @@ export interface PolicyValidationResult {
   can_activate_block: boolean
   errors: string[]
   benign_conflicts: {
+    platform: GuardPlatform
     rule_id: string
     rule_name: string
     mode: string
     sample: string
   }[]
   recent_backtest: {
+    platform: GuardPlatform
     scanned_events: number
     matched_events: number
     by_rule: { rule_id: string; matched_count: number }[]
@@ -67,7 +71,7 @@ export interface PolicySavePayload extends PolicyDraft {
   force_observe_on_import: boolean
 }
 export interface SampleExportBundle {
-  schema: 'roamguard.tuning_bundle.v1'
+  schema: 'sub2api.guard.tuning_bundle.v1'
   exported_at: string
   window_days: number
   ai_tuning_prompt: string

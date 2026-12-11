@@ -13,15 +13,14 @@ it('uses exact policy API paths and unwraps data only once', async () => {
   client.post.mockResolvedValue({ data })
   client.put.mockResolvedValue({ data })
   expect(await policyAPI.getPolicy()).toBe(data)
-  expect(client.get).toHaveBeenLastCalledWith('/admin/roamguard/policy')
+  expect(client.get).toHaveBeenLastCalledWith('/admin/guard/policy')
   const payload = {
-    preset: 'custom',
-    rules: [],
-    thresholds: {},
+    platforms: {},
+    platform: 'anthropic',
     test_samples: ['test']
-  } as unknown as PolicyDraft & { test_samples: string[] }
+  } as unknown as PolicyDraft & { platform: 'anthropic'; test_samples: string[] }
   expect(await policyAPI.validate(payload)).toBe(data)
-  expect(client.post).toHaveBeenLastCalledWith('/admin/roamguard/policy/validate', payload)
+  expect(client.post).toHaveBeenLastCalledWith('/admin/guard/policy/validate', payload)
   const save = {
     ...payload,
     expected_version: 1,
@@ -29,9 +28,9 @@ it('uses exact policy API paths and unwraps data only once', async () => {
     force_observe_on_import: true
   } as PolicySavePayload
   expect(await policyAPI.save(save)).toBe(data)
-  expect(client.put).toHaveBeenLastCalledWith('/admin/roamguard/policy', save)
+  expect(client.put).toHaveBeenLastCalledWith('/admin/guard/policy', save)
   expect(await policyAPI.exportSamples()).toBe(data)
-  expect(client.get).toHaveBeenLastCalledWith('/admin/roamguard/policy/export-samples', {
+  expect(client.get).toHaveBeenLastCalledWith('/admin/guard/policy/export-samples', {
     params: { days: 14, limit: 100 }
   })
   const error = { status: 409 }
