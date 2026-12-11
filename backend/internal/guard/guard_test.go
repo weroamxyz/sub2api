@@ -111,7 +111,7 @@ func TestSSETapPreservesEveryByteAcrossChunks(t *testing.T) {
 		var out bytes.Buffer
 		for {
 			n, e := tap.Read(buf)
-			out.Write(buf[:n])
+			_, _ = out.Write(buf[:n])
 			if e != nil {
 				break
 			}
@@ -223,7 +223,7 @@ func TestMemoryAndRedisLeaseStateMachine(t *testing.T) {
 			if distributed {
 				server := miniredis.RunT(t)
 				client = redis.NewClient(&redis.Options{Addr: server.Addr()})
-				defer client.Close()
+				defer func() { _ = client.Close() }()
 			}
 			c := testConfig()
 			pool := NewLeasePool(c, client)
@@ -284,7 +284,7 @@ func TestMemoryAndRedisLeaseStateMachine(t *testing.T) {
 func TestRedisLeaseRaceAndFailureNeverSplitBrain(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr(), MaxRetries: -1, DialTimeout: time.Second, ReadTimeout: time.Second})
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	p1 := NewLeasePool(testConfig(), client)
 	p2 := NewLeasePool(testConfig(), client)
 	ctx := context.Background()
@@ -334,7 +334,7 @@ func TestAdminRoutesSerializeContractAndVersionConflicts(t *testing.T) {
 		if json.Unmarshal(w.Body.Bytes(), &envelope) != nil || envelope["code"] != float64(0) || envelope["message"] != "success" || envelope["data"] == nil {
 			t.Fatal("bad envelope", w.Body.String())
 		}
-		data := envelope["data"].(map[string]any)
+		data := contractValue[map[string]any](t, envelope["data"])
 		if path == "overview" {
 			for _, key := range []string{"window", "as_of", "kpis", "trends", "top_tenants", "top_categories", "top_rules", "runtime_summary"} {
 				if _, ok := data[key]; !ok {
@@ -348,7 +348,7 @@ func TestAdminRoutesSerializeContractAndVersionConflicts(t *testing.T) {
 					t.Fatalf("missing pagination %s", key)
 				}
 			}
-			item := data["items"].([]any)[0].(map[string]any)
+			item := contractValue[map[string]any](t, contractValue[[]any](t, data["items"])[0])
 			if item["parent_event_id"] != nil || item["provider_request_id"] != "p-1" {
 				t.Fatal("item contract", item)
 			}
@@ -400,7 +400,7 @@ func TestLeaseSticksPerPlatformAndChoosesOwnedCandidate(t *testing.T) {
 			if distributed {
 				s := miniredis.RunT(t)
 				client = redis.NewClient(&redis.Options{Addr: s.Addr()})
-				defer client.Close()
+				defer func() { _ = client.Close() }()
 			}
 			pool := NewLeasePool(testConfig(), client)
 			ctx := context.Background()
@@ -542,7 +542,7 @@ func TestTerminalQuarantineStopsAccountWithoutBlamingTenant(t *testing.T) {
 		t.Fatal("terminal account event blamed user")
 	}
 	events, _, _ := r.Store.Events(ctx, Filter{Start: time.Now().Add(-time.Hour), End: time.Now().Add(time.Hour)}, true)
-	if len(events) != 1 || events[0].Tenant.Key != s.Tenant.Key || events[0].QuarantineID == "" {
+	if len(events) != 1 || events[0].Key != s.Tenant.Key || events[0].QuarantineID == "" {
 		t.Fatal("missing terminal evidence", events)
 	}
 	if _, err := r.BeforeHTTP(context.Background(), Account{ID: 8, Platform: "antigravity"}, ""); err == nil {
@@ -604,7 +604,7 @@ func TestAdminDenyAndAccountQuarantineReleaseContracts(t *testing.T) {
 		}
 		var root map[string]any
 		_ = json.Unmarshal(w.Body.Bytes(), &root)
-		data := root["data"].(map[string]any)
+		data := contractValue[map[string]any](t, root["data"])
 		if data[key] != control.ID || data["version"] != float64(2) || data["status"] != "released" {
 			t.Fatal("release contract", data)
 		}
@@ -626,7 +626,7 @@ func TestOverviewEmptyCollectionsAndInvalidQuery(t *testing.T) {
 	}
 	var root map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &root)
-	data := root["data"].(map[string]any)
+	data := contractValue[map[string]any](t, root["data"])
 	for _, key := range []string{"trends", "top_tenants", "top_categories", "top_rules"} {
 		if _, ok := data[key].([]any); !ok {
 			t.Fatal("null array", key, data[key])

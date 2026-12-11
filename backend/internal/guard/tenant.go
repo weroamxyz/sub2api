@@ -57,9 +57,9 @@ func ExtractTenant(h http.Header, body []byte, id int64, name string, cfg Config
 }
 func digest(secret []byte, namespace, raw string) string {
 	mac := hmac.New(sha256.New, secret)
-	mac.Write([]byte(namespace))
-	mac.Write([]byte{0})
-	mac.Write([]byte(raw))
+	_, _ = mac.Write([]byte(namespace))
+	_, _ = mac.Write([]byte{0})
+	_, _ = mac.Write([]byte(raw))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 func at(root map[string]any, path string) any {

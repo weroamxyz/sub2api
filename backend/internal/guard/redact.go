@@ -86,8 +86,8 @@ func contentText(v any) string {
 		for _, v := range x {
 			if m, ok := v.(map[string]any); ok {
 				if s := text(m["text"]); s != "" {
-					b.WriteString(s)
-					b.WriteByte('\n')
+					_, _ = b.WriteString(s)
+					_ = b.WriteByte('\n')
 				}
 			}
 		}

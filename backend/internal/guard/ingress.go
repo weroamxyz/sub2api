@@ -199,7 +199,7 @@ func (r *Runtime) burst(ctx context.Context, s *Scope) (int, int, int, error) {
 func (r *Runtime) denyBurst(ctx context.Context, s *Scope, near, total, rpm int) error {
 	s.noReplay.Store(true)
 	e, _ := r.record(ctx, s, Account{}, Signal{Category: "simhash_burst", Reason: "simhash_burst_v1"}, "ingress", "simhash_burst_v1", "throttle", 429, nil)
-	trigger := e.Evidence["trigger"].(map[string]any)
+	trigger := object(e.Evidence["trigger"])
 	trigger["similarity"] = map[string]any{"near_template_count": near, "comparable_samples": total, "window_seconds": r.policyThresholds(s.platform()).DistillWindowSeconds, "rpm": rpm}
 	if err := r.Store.SaveEvent(ctx, e); err != nil {
 		return &DeniedError{"guard_unavailable", 503, 5}
@@ -220,7 +220,7 @@ func (r *Runtime) observeIngress(ctx context.Context, s *Scope, category, rule s
 
 func (r *Runtime) observeBurst(ctx context.Context, s *Scope, near, total, rpm int) error {
 	e, _ := r.record(ctx, s, Account{}, Signal{Category: "simhash_burst", Reason: "simhash_burst_v1"}, "ingress", "simhash_burst_v1", "observe", 200, nil)
-	e.Evidence["trigger"].(map[string]any)["similarity"] = map[string]any{"near_template_count": near, "comparable_samples": total, "window_seconds": r.policyThresholds(s.platform()).DistillWindowSeconds, "rpm": rpm}
+	object(e.Evidence["trigger"])["similarity"] = map[string]any{"near_template_count": near, "comparable_samples": total, "window_seconds": r.policyThresholds(s.platform()).DistillWindowSeconds, "rpm": rpm}
 	if err := r.Store.SaveEvent(ctx, e); err != nil {
 		return &DeniedError{"guard_unavailable", 503, 5}
 	}

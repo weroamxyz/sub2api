@@ -170,15 +170,6 @@ func (r *Runtime) record(ctx context.Context, s *Scope, a Account, signal Signal
 	e.Evidence = Evidence(s.View, signal, rule, e.HTTPStatusUpstream, parent)
 	return e, nil
 }
-func protocolPlatform(p string) string {
-	if p == "gemini" {
-		return "antigravity"
-	}
-	if p == "anthropic" {
-		return "anthropic"
-	}
-	return "openai"
-}
 func (r *Runtime) Observe(ctx context.Context, a Account, status int, providerID string, signal Signal) {
 	if !r.PlatformActive(ctx, a.Platform) {
 		return

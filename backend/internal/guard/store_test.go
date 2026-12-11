@@ -28,7 +28,7 @@ func TestSQLTaintLineageSurvivesPersistenceWithoutAdminDisclosure(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	store := NewStore(db)
 	ctx := context.Background()
 	v := ViewRequest([]byte(`{"messages":[{"role":"user","content":"rejected request"}]}`))
@@ -57,7 +57,7 @@ func TestSQLControlReleaseUsesCompareAndSwapAndAtomicAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	store := NewStore(db)
 	ctx := context.Background()
 	query := regexp.QuoteMeta("UPDATE guard_denies SET status=$1,version=version+1 WHERE id=$2 AND status='active' AND version=$3 RETURNING version")
@@ -83,7 +83,7 @@ func TestSQLOnlyTriggeredEventHasEvidenceAndExpiredEvidenceIsUnavailable(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	store := NewStore(db)
 	e := Event{ID: "event-1", OccurredAt: time.Now(), LogicalRequestID: "logical", Tenant: Tenant{APIKeyID: 1, Key: "tenant"}, Platform: "anthropic", Category: "cyber", Stage: "upstream", Decision: "block_request", EvidenceStatus: "available", EvidenceExpiresAt: time.Now().Add(-time.Hour)}
 	b, _ := json.Marshal(e)

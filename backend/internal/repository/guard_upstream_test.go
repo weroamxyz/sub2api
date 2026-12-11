@@ -86,10 +86,11 @@ func TestGuardHTTPDisabledAndUnsupportedAreUnwrappedPassthrough(t *testing.T) {
 			r := guard.New(cfg, guard.NewStore(nil), nil)
 			policy := guard.PresetPolicy("balanced")
 			platform := mode
-			if mode == "global" {
+			switch mode {
+			case "global":
 				policy.Enabled = false
 				platform = "anthropic"
-			} else if mode == "openai" || mode == "anthropic" {
+			case "openai", "anthropic":
 				policy.Platforms[mode].Enabled = false
 			}
 			if _, err := r.Store.SavePolicy(context.Background(), policy, 1, "test shutdown", "test"); err != nil {

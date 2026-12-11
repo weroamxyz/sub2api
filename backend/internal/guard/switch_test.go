@@ -33,10 +33,10 @@ func TestSwitchLegacyJSONDefaultsAndExplicitFalse(t *testing.T) {
 	var wire map[string]any
 	_ = json.Unmarshal(raw, &wire)
 	delete(wire, "enabled")
-	for _, v := range wire["platforms"].(map[string]any) {
-		pp := v.(map[string]any)
+	for _, v := range contractValue[map[string]any](t, wire["platforms"]) {
+		pp := contractValue[map[string]any](t, v)
 		delete(pp, "enabled")
-		tt := pp["thresholds"].(map[string]any)
+		tt := contractValue[map[string]any](t, pp["thresholds"])
 		delete(tt, "idle_ttl_seconds")
 		delete(tt, "reclaim_idle_seconds")
 	}
@@ -54,7 +54,7 @@ func TestSwitchLegacyJSONDefaultsAndExplicitFalse(t *testing.T) {
 		}
 	}
 	wire["enabled"] = false
-	wire["platforms"].(map[string]any)["openai"].(map[string]any)["enabled"] = false
+	contractValue[map[string]any](t, contractValue[map[string]any](t, wire["platforms"])["openai"])["enabled"] = false
 	raw, _ = json.Marshal(wire)
 	_ = json.Unmarshal(raw, &got)
 	if got.Enabled || got.Platforms["openai"].Enabled {
@@ -164,9 +164,10 @@ func TestSwitchIngressDoesNotBufferOrWrap(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			r := testRuntime()
 			p := PresetPolicy("balanced")
-			if mode == "global" {
+			switch mode {
+			case "global":
 				p.Enabled = false
-			} else if mode == "openai" {
+			case "openai":
 				p.Platforms[mode].Enabled = false
 			}
 			publishPolicy(t, r, p)
@@ -221,7 +222,7 @@ func TestSwitchEmergencySaveAndDurationValidation(t *testing.T) {
 		t.Fatal("short idle allowed")
 	}
 	status, out = policyCall(t, g, "GET", "/runtime", nil)
-	if status != 200 || out["data"].(map[string]any)["guard_enabled"] != true {
+	if status != 200 || contractValue[map[string]any](t, out["data"])["guard_enabled"] != true {
 		t.Fatal(out)
 	}
 }
@@ -236,7 +237,7 @@ func TestDynamicPlatformTimingProtectsLongStreamsAndRelease(t *testing.T) {
 			if distributed {
 				server := miniredis.RunT(t)
 				client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-				defer client.Close()
+				defer func() { _ = client.Close() }()
 				r.Leases.Redis = client
 			}
 			now := time.Unix(1700000000, 0)

@@ -189,7 +189,7 @@ func (h *AdminHandler) UpdatePolicy(c *gin.Context) {
 		return
 	}
 	compiled, out := validatePolicy(q.policy(), nil)
-	if !out["can_activate_block"].(bool) {
+	if out["can_activate_block"] != true {
 		response.Error(c, 400, "policy validation failed")
 		return
 	}

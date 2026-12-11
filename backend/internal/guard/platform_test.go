@@ -76,7 +76,7 @@ func TestPlatformLeaseCapsMemoryAndRedis(t *testing.T) {
 		if distributed {
 			server := miniredis.RunT(t)
 			client := redis.NewClient(&redis.Options{Addr: server.Addr()})
-			defer client.Close()
+			defer func() { _ = client.Close() }()
 			r.Leases.Redis = client
 		}
 		p := PresetPolicy("strict")
@@ -90,7 +90,7 @@ func TestPlatformLeaseCapsMemoryAndRedis(t *testing.T) {
 			if err != nil {
 				t.Fatal(distributed, platform, err)
 			}
-			defer r.Leases.Release(ctx, ticket)
+			defer func() { _ = r.Leases.Release(ctx, ticket) }()
 			if _, err := r.Leases.Acquire(ctx, tenant, []Account{account}); err != ErrBusy {
 				t.Fatal("cap not scoped", distributed, platform, err)
 			}
@@ -133,7 +133,7 @@ func TestPlatformPresetsAndCrossPlatformValidation(t *testing.T) {
 	p := PresetPolicy("balanced")
 	p.Platforms["openai"].Rules = []PolicyRule{{RuleID: "sql", Mode: "block", MatchType: "regex", Pattern: "SQL", Category: "cyber"}}
 	_, v := validatePolicy(p, []string{"SQL"}, "openai")
-	if v["can_activate_block"] != false || len(v["benign_conflicts"].([]any)) == 0 {
+	if v["can_activate_block"] != false || len(contractValue[[]any](t, v["benign_conflicts"])) == 0 {
 		t.Fatal(v)
 	}
 }
@@ -203,9 +203,9 @@ func TestPolicyExportFiltersPlatform(t *testing.T) {
 	if status != 200 {
 		t.Fatal(status, body)
 	}
-	data := body["data"].(map[string]any)
-	samples := data["upstream_refusal_samples"].([]any)
-	if len(samples) != 1 || samples[0].(map[string]any)["platform"] != "openai" {
+	data := contractValue[map[string]any](t, body["data"])
+	samples := contractValue[[]any](t, data["upstream_refusal_samples"])
+	if len(samples) != 1 || contractValue[map[string]any](t, samples[0])["platform"] != "openai" {
 		t.Fatal(samples)
 	}
 }

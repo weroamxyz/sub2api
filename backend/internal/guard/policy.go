@@ -265,7 +265,7 @@ func (s *Store) SavePolicy(ctx context.Context, p Policy, expected int, reason, 
 	if err != nil {
 		return p, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	// Materialize the default row inside the same transaction before CAS.
 	d, _ := json.Marshal(PresetPolicy("balanced"))
 	if _, err = tx.ExecContext(ctx, "INSERT INTO guard_policies(id,payload) VALUES('active',$1) ON CONFLICT(id) DO NOTHING", string(d)); err != nil {

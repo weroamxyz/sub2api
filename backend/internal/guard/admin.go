@@ -328,11 +328,13 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 			tenantSeen[tk] = map[string]bool{}
 		}
 		if !tenantSeen[tk][e.LogicalRequestID] {
-			tenants[tk]["triggered_requests"] = tenants[tk]["triggered_requests"].(int) + 1
+			triggered, _ := tenants[tk]["triggered_requests"].(int)
+			tenants[tk]["triggered_requests"] = triggered + 1
 			tenantSeen[tk][e.LogicalRequestID] = true
 		}
 		if e.Stage == "ingress" && e.Decision != "observe" && !tenantSeen[tk]["blocked:"+e.LogicalRequestID] {
-			tenants[tk]["blocked_requests"] = tenants[tk]["blocked_requests"].(int) + 1
+			blocked, _ := tenants[tk]["blocked_requests"].(int)
+			tenants[tk]["blocked_requests"] = blocked + 1
 			tenantSeen[tk]["blocked:"+e.LogicalRequestID] = true
 		}
 		ts := e.OccurredAt.UTC().Truncate(duration).Unix()
@@ -346,7 +348,8 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 				bucketSets[key] = map[string]bool{}
 			}
 			if !bucketSets[key][e.LogicalRequestID] {
-				b[field] = b[field].(int) + 1
+				current, _ := b[field].(int)
+				b[field] = current + 1
 				bucketSets[key][e.LogicalRequestID] = true
 			}
 		}
@@ -360,9 +363,11 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 		if e.Stage == "terminal" {
 			count("account_terminal")
 		}
-		b["by_platform"].(map[string]int)[e.Platform]++
+		if byPlatform, ok := b["by_platform"].(map[string]int); ok {
+			byPlatform[e.Platform]++
+		}
 		cat := e.Category
-		bc := b["by_category"].(map[string]int)
+		bc, _ := b["by_category"].(map[string]int)
 		if _, ok := bc[cat]; !ok {
 			cat = "other"
 		}
@@ -380,7 +385,11 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 	for _, x := range tenants {
 		tops = append(tops, x)
 	}
-	sort.Slice(tops, func(i, j int) bool { return tops[i]["triggered_requests"].(int) > tops[j]["triggered_requests"].(int) })
+	sort.Slice(tops, func(i, j int) bool {
+		left, _ := tops[i]["triggered_requests"].(int)
+		right, _ := tops[j]["triggered_requests"].(int)
+		return left > right
+	})
 	if len(tops) > 10 {
 		tops = tops[:10]
 	}
@@ -388,14 +397,22 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 	if evaluated > 0 {
 		rate = float64(len(sets["triggered"])) / float64(evaluated)
 	}
-	response.Success(c, gin.H{"window": gin.H{"start_time": f.Start, "end_time": f.End, "granularity": grain}, "as_of": time.Now().UTC(), "kpis": gin.H{"evaluated_requests": evaluated, "triggered_requests": len(sets["triggered"]), "trigger_events": len(events), "precheck_blocked_requests": len(sets["precheck"]), "upstream_refused_requests": len(sets["upstream"]), "distillation_or_reasoning_requests": len(sets["distillation"]), "account_terminal_events": len(sets["terminal"]), "throttled_or_busy_requests": len(sets["throttled"]), "trigger_rate": rate}, "trends": trends, "top_tenants": tops, "top_categories": rankCounts(categories, "category"), "top_rules": rankCounts(rules, "rule_id"), "runtime_summary": gin.H{"active_leases": len(rt["leases"].([]Lease)), "active_tenant_denies": len(rt["denies"].([]any)), "active_taints": len(rt["taints"].([]any)), "active_account_quarantines": len(rt["quarantines"].([]any))}})
+	leases, _ := rt["leases"].([]Lease)
+	denies, _ := rt["denies"].([]any)
+	taints, _ := rt["taints"].([]any)
+	quarantines, _ := rt["quarantines"].([]any)
+	response.Success(c, gin.H{"window": gin.H{"start_time": f.Start, "end_time": f.End, "granularity": grain}, "as_of": time.Now().UTC(), "kpis": gin.H{"evaluated_requests": evaluated, "triggered_requests": len(sets["triggered"]), "trigger_events": len(events), "precheck_blocked_requests": len(sets["precheck"]), "upstream_refused_requests": len(sets["upstream"]), "distillation_or_reasoning_requests": len(sets["distillation"]), "account_terminal_events": len(sets["terminal"]), "throttled_or_busy_requests": len(sets["throttled"]), "trigger_rate": rate}, "trends": trends, "top_tenants": tops, "top_categories": rankCounts(categories, "category"), "top_rules": rankCounts(rules, "rule_id"), "runtime_summary": gin.H{"active_leases": len(leases), "active_tenant_denies": len(denies), "active_taints": len(taints), "active_account_quarantines": len(quarantines)}})
 }
 func rankCounts(counts map[string]int, key string) []map[string]any {
 	out := []map[string]any{}
 	for k, v := range counts {
 		out = append(out, map[string]any{key: k, "count": v})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i]["count"].(int) > out[j]["count"].(int) })
+	sort.Slice(out, func(i, j int) bool {
+		left, _ := out[i]["count"].(int)
+		right, _ := out[j]["count"].(int)
+		return left > right
+	})
 	if len(out) > 20 {
 		out = out[:20]
 	}

@@ -149,7 +149,7 @@ func (s *Store) Events(ctx context.Context, f Filter, all bool) ([]Event, int64,
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []Event{}
 	for rows.Next() {
 		var b []byte
@@ -222,7 +222,7 @@ func (s *Store) Controls(ctx context.Context, kind string) ([]Control, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var stored storedControl
 		var b []byte
@@ -266,7 +266,7 @@ func (s *Store) Release(ctx context.Context, kind, id string, version int, reaso
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var next int
 	err = tx.QueryRowContext(ctx, "UPDATE "+table(kind)+" SET status=$1,version=version+1 WHERE id=$2 AND status='active' AND version=$3 RETURNING version", status, id, version).Scan(&next)
 	if errors.Is(err, sql.ErrNoRows) {
