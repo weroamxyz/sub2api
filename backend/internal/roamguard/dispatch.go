@@ -1,0 +1,236 @@
+package roamguard
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// Dispatch fences all account traffic, including callers which bypass the
+// normal account-concurrency service. The release function is idempotent.
+func (r *Runtime) Dispatch(ctx context.Context, a Account) (func(), error) {
+	if r == nil || !r.Config.Enabled || FromContext(ctx) == nil {
+		return func() {}, nil
+	}
+	s := FromContext(ctx)
+	if s.noReplay.Load() {
+		return nil, &DeniedError{"no_replay", 400, 0}
+	}
+	blocked, err := r.AccountQuarantined(ctx, a.ID)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if blocked {
+		s.noReplay.Store(true)
+		return nil, &DeniedError{"account_quarantined", 503, 30}
+	}
+	ticket, err := r.Leases.Acquire(ctx, s.Tenant, []Account{a})
+	if err != nil {
+		s.busy.Store(true)
+		return nil, err
+	}
+	s.busy.Store(false)
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			releaseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if e := r.Leases.Release(releaseCtx, ticket); e != nil {
+				r.logError("lease release", e)
+			}
+		})
+	}, nil
+}
+func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
+	if r == nil || !r.Config.Enabled || FromContext(ctx) == nil || r.ResolveAccount == nil {
+		return func() {}, true, nil
+	}
+	s := FromContext(ctx)
+	a, err := r.ResolveAccount(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	blocked, err := r.AccountQuarantined(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	if blocked {
+		return nil, false, nil
+	}
+	preferFree, err := r.hasFreeAlternative(ctx, s, a)
+	if err != nil {
+		return nil, false, err
+	}
+	if preferFree {
+		return nil, false, nil
+	}
+	token := newID()
+	ticket, err := r.Leases.try(ctx, s.Tenant, []Account{a}, token)
+	if errors.Is(err, ErrBusy) {
+		s.mu.Lock()
+		if s.waitUntil.IsZero() {
+			s.waitUntil = time.Now().Add(r.Config.WaitTimeout)
+		}
+		until := s.waitUntil
+		s.mu.Unlock()
+		for errors.Is(err, ErrBusy) && time.Now().Before(until) {
+			timer := time.NewTimer(25 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, false, ctx.Err()
+			case <-timer.C:
+			}
+			ticket, err = r.Leases.try(ctx, s.Tenant, []Account{a}, token)
+		}
+	}
+	if errors.Is(err, ErrBusy) {
+		s.busy.Store(true)
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	s.busy.Store(false)
+	s.mu.Lock()
+	s.active[id]++
+	s.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			s.active[id]--
+			s.mu.Unlock()
+			releaseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if e := r.Leases.Release(releaseCtx, ticket); e != nil {
+				r.logError("lease release", e)
+			}
+		})
+	}, true, nil
+}
+func (r *Runtime) BeforeHTTP(ctx context.Context, a Account, proxyURL string) (func(), error) {
+	if err := ValidateProxy(a.ProxyID != nil, proxyURL); err != nil {
+		if s := FromContext(ctx); s != nil {
+			s.noReplay.Store(true)
+		}
+		return nil, err
+	}
+	if r == nil || !r.Config.Enabled {
+		return func() {}, nil
+	}
+	s := FromContext(ctx)
+	if s != nil {
+		r.Evaluate(ctx, s, a.Platform)
+	}
+	if s != nil && s.noReplay.Load() {
+		return nil, &DeniedError{"no_replay", 400, 0}
+	}
+	blocked, err := r.AccountQuarantined(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if blocked {
+		return nil, &DeniedError{"account_quarantined", 503, 30}
+	}
+	if s == nil {
+		return func() {}, nil
+	}
+	s.mu.Lock()
+	active := s.active[a.ID] > 0
+	s.mu.Unlock()
+	if active {
+		return func() {}, nil
+	}
+	return r.Dispatch(ctx, a)
+}
+func Busy(ctx context.Context) bool { s := FromContext(ctx); return s != nil && s.busy.Load() }
+func (r *Runtime) LeaseBlocked(ctx context.Context, err error, accounts ...Account) {
+	s := FromContext(ctx)
+	if s == nil {
+		return
+	}
+	category := "guard_unavailable"
+	stage := "egress"
+	status := 503
+	decision := "block_request"
+	var denied *DeniedError
+	if errors.Is(err, ErrBusy) {
+		category = "lease_busy"
+		stage = "lease"
+		status = 429
+		decision = "throttle"
+	} else if errors.As(err, &denied) {
+		if denied.Category == "no_replay" {
+			return
+		}
+		category = denied.Category
+		status = denied.Status
+	}
+	s.noReplay.Store(true)
+	s.mu.Lock()
+	key := "dispatch:" + category
+	if s.seen[key] {
+		s.mu.Unlock()
+		return
+	}
+	s.seen[key] = true
+	s.mu.Unlock()
+	var a Account
+	if len(accounts) > 0 {
+		a = accounts[0]
+	}
+	e, _ := r.record(ctx, s, a, Signal{Category: category, Reason: fmt.Sprint(err)}, stage, category, decision, status, nil)
+	e.HTTPStatusUpstream = 0
+	e.HTTPStatusClient = status
+	if e2 := r.Store.SaveEvent(ctx, e); e2 != nil {
+		r.logError("dispatch event", e2)
+	}
+}
+
+// Pressure reclamation is a last resort. The original scheduler still picks
+// from its eligible model/group candidates; a free candidate wins over stealing
+// an idle lease belonging to another tenant.
+func (r *Runtime) hasFreeAlternative(ctx context.Context, s *Scope, a Account) (bool, error) {
+	if r.PoolCandidates == nil {
+		return false, nil
+	}
+	leases, err := r.Leases.Snapshot(ctx)
+	if err != nil {
+		return false, err
+	}
+	byID := map[int64]Lease{}
+	var current Lease
+	for _, l := range leases {
+		byID[l.AccountID] = l
+		if l.AccountID == a.ID {
+			current = l
+		}
+	}
+	if current.TenantKey == "" || current.TenantKey == s.Tenant.Key || !current.Reclaimable {
+		return false, nil
+	}
+	candidates, err := r.PoolCandidates(ctx, a.Platform, s.GroupID, s.Model)
+	if err != nil {
+		return false, err
+	}
+	quarantines, err := r.Store.Controls(ctx, "quarantine")
+	if err != nil {
+		return false, err
+	}
+	blocked := map[int64]bool{}
+	for _, q := range quarantines {
+		blocked[q.AccountID] = true
+	}
+	for _, candidate := range candidates {
+		if candidate.ID == a.ID || blocked[candidate.ID] {
+			continue
+		}
+		if _, occupied := byID[candidate.ID]; !occupied {
+			return true, nil
+		}
+	}
+	return false, nil
+}

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"crypto/subtle"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -345,11 +346,15 @@ func (s *OpenAIOAuthService) RefreshAccountToken(ctx context.Context, account *A
 	}
 
 	var proxyURL string
-	if account.ProxyID != nil && s.proxyRepo != nil {
-		proxy, err := s.proxyRepo.GetByID(ctx, *account.ProxyID)
-		if err == nil && proxy != nil {
-			proxyURL = proxy.URL()
+	if account.ProxyID != nil {
+		if s.proxyRepo == nil {
+			return nil, fmt.Errorf("configured proxy repository unavailable")
 		}
+		proxy, err := s.proxyRepo.GetByID(ctx, *account.ProxyID)
+		if err != nil || proxy == nil || proxy.Host == "" || proxy.Port < 1 {
+			return nil, fmt.Errorf("configured proxy unavailable: direct egress refused")
+		}
+		proxyURL = proxy.URL()
 	}
 
 	accessToken := account.GetCredential("access_token")

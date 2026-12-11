@@ -210,12 +210,18 @@ func (l *openAIWSConnLease) WriteJSONWithContextTimeout(ctx context.Context, val
 	if err != nil {
 		return err
 	}
+	if err := guardWSPrecheck(ctx, value); err != nil {
+		return err
+	}
 	return conn.writeJSONWithTimeout(ctx, value, timeout)
 }
 
 func (l *openAIWSConnLease) WriteJSONContext(ctx context.Context, value any) error {
 	conn, err := l.activeConn()
 	if err != nil {
+		return err
+	}
+	if err := guardWSPrecheck(ctx, value); err != nil {
 		return err
 	}
 	return conn.writeJSON(value, ctx)
@@ -234,7 +240,11 @@ func (l *openAIWSConnLease) ReadMessageContext(ctx context.Context) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	return conn.readMessage(ctx)
+	data, err := conn.readMessage(ctx)
+	if len(data) > 0 {
+		guardWSObserve(ctx, l.accountID, data)
+	}
+	return data, err
 }
 
 func (l *openAIWSConnLease) ReadMessageWithContextTimeout(ctx context.Context, timeout time.Duration) ([]byte, error) {
@@ -242,7 +252,11 @@ func (l *openAIWSConnLease) ReadMessageWithContextTimeout(ctx context.Context, t
 	if err != nil {
 		return nil, err
 	}
-	return conn.readMessageWithContextTimeout(ctx, timeout)
+	data, err := conn.readMessageWithContextTimeout(ctx, timeout)
+	if len(data) > 0 {
+		guardWSObserve(ctx, l.accountID, data)
+	}
+	return data, err
 }
 
 func (l *openAIWSConnLease) PingWithTimeout(timeout time.Duration) error {
@@ -1116,6 +1130,9 @@ type openAIWSAcquireQueueWait struct {
 }
 
 func (p *openAIWSConnPool) Acquire(ctx context.Context, req openAIWSAcquireRequest) (*openAIWSConnLease, error) {
+	if err := guardProxy(req.Account, req.ProxyURL); err != nil {
+		return nil, err
+	}
 	if p != nil {
 		p.metrics.acquireTotal.Add(1)
 	}
@@ -2124,6 +2141,9 @@ func (p *openAIWSConnPool) UnpinConn(accountID int64, connID string) {
 }
 
 func (p *openAIWSConnPool) dialConn(ctx context.Context, req openAIWSAcquireRequest) (*openAIWSConn, error) {
+	if err := guardProxy(req.Account, req.ProxyURL); err != nil {
+		return nil, err
+	}
 	if p == nil || p.clientDialer == nil {
 		return nil, errors.New("openai ws client dialer is nil")
 	}
@@ -2142,6 +2162,7 @@ func (p *openAIWSConnPool) dialConn(ctx context.Context, req openAIWSAcquireRequ
 		if errors.As(err, &handshakeErr) && handshakeErr != nil {
 			responseBody = append([]byte(nil), handshakeErr.Body...)
 		}
+		guardTerminal(ctx, req.Account, status, responseBody)
 		return nil, &openAIWSDialError{
 			StatusCode:      status,
 			ResponseHeaders: cloneHeader(handshakeHeaders),

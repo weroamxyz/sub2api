@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/roamguard"
 	"go.uber.org/zap"
 	"golang.org/x/sync/singleflight"
 )
@@ -340,6 +341,36 @@ type UserLoadInfo struct {
 // If the account is at max concurrency, it waits until a slot is available or timeout.
 // Returns a release function that MUST be called when the request completes.
 func (s *ConcurrencyService) AcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int) (*AcquireResult, error) {
+	release := func() {}
+	if guard := roamguard.Default(); guard != nil {
+		var acquired bool
+		var err error
+		release, acquired, err = guard.TrySlot(ctx, accountID)
+		if err != nil {
+			return nil, err
+		}
+		if !acquired {
+			return &AcquireResult{Acquired: false}, nil
+		}
+	}
+	result, err := s.acquireAccountSlot(ctx, accountID, maxConcurrency)
+	if err != nil || result == nil || !result.Acquired {
+		release()
+		return result, err
+	}
+	original := result.ReleaseFunc
+	var once sync.Once
+	result.ReleaseFunc = func() {
+		once.Do(func() {
+			if original != nil {
+				original()
+			}
+			release()
+		})
+	}
+	return result, nil
+}
+func (s *ConcurrencyService) acquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int) (*AcquireResult, error) {
 	// If maxConcurrency is 0 or negative, no limit
 	if maxConcurrency <= 0 {
 		return &AcquireResult{
