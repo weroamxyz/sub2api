@@ -2,6 +2,8 @@ export type GuardPlatform = 'anthropic' | 'openai' | 'antigravity'
 export type PolicyMode = 'off' | 'observe' | 'block'
 export type PolicyPreset = 'lenient' | 'balanced' | 'strict' | 'custom'
 export interface PolicyThresholds {
+  idle_ttl_seconds: number
+  reclaim_idle_seconds: number
   distill_refusal_limit: number
   distill_window_seconds: number
   deny_ttl_seconds: number
@@ -26,11 +28,12 @@ export interface PolicyRule {
   description: string
 }
 export interface PlatformPolicy {
+  enabled: boolean
   preset: PolicyPreset
   thresholds: PolicyThresholds
   rules: PolicyRule[]
 }
-export interface PolicyDraft { platforms: Record<GuardPlatform, PlatformPolicy> }
+export interface PolicyDraft { enabled: boolean; platforms: Record<GuardPlatform, PlatformPolicy> }
 export interface PolicyDocument extends PolicyDraft {
   version: number
   updated_at: string

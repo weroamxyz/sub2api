@@ -3,7 +3,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en/admin/guard'
 import Panel from '../components/PolicyCenterPanel.vue'
-import { applyPreset, importPolicyPack } from '../policyModel'
+import { applyPreset, importPolicyPack, cloneDraft, canSaveShutdown, validLeaseDurations } from '../policyModel'
 import type { PolicyDocument, PlatformPolicy, PolicyRule, PolicyValidationResult } from '../policyTypes'
 const api = vi.hoisted(() => ({
   getPolicy: vi.fn(),
@@ -27,6 +27,7 @@ const rule = (builtin = true): PolicyRule => ({
 })
 function platformPolicy(): PlatformPolicy {
   return {
+    enabled: true,
     preset: 'balanced',
     thresholds: {
       distill_refusal_limit: 3,
@@ -37,12 +38,14 @@ function platformPolicy(): PlatformPolicy {
       simhash_burst_rpm: 10,
       simhash_similarity_percent: 90,
       taint_replay_mode: 'block',
-      tenant_cap: 2
+      tenant_cap: 2,
+      idle_ttl_seconds: 1800,
+      reclaim_idle_seconds: 180
     },
     rules: [rule()]
   }
 }
-function policy(): PolicyDocument { return {version:3, updated_at:'now', updated_by:'admin', benign_corpus_count:30, platforms:{anthropic:platformPolicy(),openai:applyPreset(platformPolicy(),'balanced','openai'),antigravity:applyPreset(platformPolicy(),'balanced','antigravity')}} }
+function policy(): PolicyDocument { return {enabled:true,version:3, updated_at:'now', updated_by:'admin', benign_corpus_count:30, platforms:{anthropic:platformPolicy(),openai:applyPreset(platformPolicy(),'balanced','openai'),antigravity:applyPreset(platformPolicy(),'balanced','antigravity')}} }
 function valid(): PolicyValidationResult {
   return {
     valid: true,
@@ -300,7 +303,7 @@ it('preserves independent platform drafts and sample buffers on switching', asyn
 it('uses all platform preset numbers exactly and leaves agent preset rules empty', () => {
  for (const platform of ['openai','antigravity'] as const) {
   for (const [preset,limit,ttl,mode,burst,rpm,similarity,cap] of [['lenient',10,900,'off',200,100,95,3],['balanced',5,1800,'off',120,60,92,2],['strict',3,3600,'observe',80,40,90,1]] as const) {
-   expect(applyPreset(platformPolicy(),preset,platform)).toEqual({preset,rules:[],thresholds:{distill_refusal_limit:limit,distill_window_seconds:600,deny_ttl_seconds:ttl,simhash_mode:mode,simhash_burst_limit:burst,simhash_burst_rpm:rpm,simhash_similarity_percent:similarity,taint_replay_mode:mode,tenant_cap:cap}})
+   expect(applyPreset(platformPolicy(),preset,platform)).toEqual({preset,enabled:true,rules:[],thresholds:{idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit:limit,distill_window_seconds:600,deny_ttl_seconds:ttl,simhash_mode:mode,simhash_burst_limit:burst,simhash_burst_rpm:rpm,simhash_similarity_percent:similarity,taint_replay_mode:mode,tenant_cap:cap}})
   }
  }
 })
@@ -322,7 +325,7 @@ it('selects the evidence platform before filling its sandbox, and exports select
  api.exportSamples.mockRejectedValue(new Error('offline'))
  await click(w,'Export redacted samples for AI tuning')
  expect(api.exportSamples).toHaveBeenLastCalledWith(14,100,'antigravity')
- await w.get('input[type="checkbox"]').setValue(true)
+ await w.get('[data-test="export-all"]').setValue(true)
  await click(w,'Export redacted samples for AI tuning')
  expect(api.exportSamples).toHaveBeenLastCalledWith(14,100,'')
 })
@@ -332,4 +335,85 @@ it('accepts preset-only imports and unchanged builtin definitions in full packs'
  expect(importPolicyPack(JSON.stringify({preset:'strict'}),source,true,'openai').platforms.openai.thresholds.simhash_mode).toBe('observe')
  const full = importPolicyPack(JSON.stringify({schema:'sub2api.guard.policy_pack.v1',platforms:source.platforms}),source,true)
  expect(full.platforms.anthropic.rules[0]!.pattern).toBe(source.platforms.anthropic.rules[0]!.pattern)
+})
+
+it('defaults missing legacy switches and lease durations without losing explicit false', () => {
+ const legacy = JSON.parse(JSON.stringify(policy()))
+ delete legacy.enabled
+ for (const p of Object.values(legacy.platforms) as {enabled?: boolean; thresholds: {idle_ttl_seconds?: number; reclaim_idle_seconds?: number}}[]) {
+  delete p.enabled; delete p.thresholds.idle_ttl_seconds; delete p.thresholds.reclaim_idle_seconds
+ }
+ const draft=cloneDraft(legacy)
+ expect(draft.enabled).toBe(true)
+ for (const p of Object.values(draft.platforms)) expect(p).toMatchObject({enabled:true,thresholds:{idle_ttl_seconds:1800,reclaim_idle_seconds:180}})
+ draft.enabled=false; draft.platforms.openai.enabled=false
+ expect(cloneDraft(draft)).toEqual(draft)
+})
+it.each(['anthropic','openai','antigravity'] as const)('includes lease defaults in every %s preset without re-enabling a disabled platform', platform => {
+ const source=platformPolicy(); source.enabled=false
+ for (const preset of ['lenient','balanced','strict'] as const) expect(applyPreset(source,preset,platform)).toMatchObject({enabled:false,thresholds:{idle_ttl_seconds:1800,reclaim_idle_seconds:180}})
+})
+it('saves global shutdown directly with a reason even after benign conflicts', async () => {
+ api.validate.mockResolvedValue({...valid(), can_activate_block:false,benign_conflicts:[{platform:'anthropic',rule_id:'x',rule_name:'x',mode:'block',sample:'benign'}]})
+ const w=await render()
+ await w.get('[data-test="validate"]').trigger('click'); await flushPromises()
+ await w.get('[data-test="global-switch"]').setValue(false)
+ expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
+ await w.get('[data-test="quick-reason"]').trigger('click')
+ expect(w.get('[data-test="save"]').attributes('disabled')).toBeUndefined()
+ await w.get('[data-test="save"]').trigger('click'); await flushPromises()
+ expect(api.save).toHaveBeenCalledWith(expect.objectContaining({enabled:false,reason:expect.any(String)}))
+ expect(w.emitted('policy')).toHaveLength(2)
+})
+it('disables only Codex and saves without validation while preserving other platform flags', async () => {
+ const w=await render()
+ await w.get('[data-test="platform-openai"]').trigger('click')
+ await w.get('[data-test="platform-switch"]').setValue(false)
+ expect(w.get('[data-test="platform-openai"]').text()).toContain('Off · original passthrough')
+ await w.get('[data-test="quick-reason"]').trigger('click')
+ await w.get('[data-test="save"]').trigger('click'); await flushPromises()
+ expect(api.validate).not.toHaveBeenCalled()
+ expect(api.save).toHaveBeenCalledWith(expect.objectContaining({enabled:true,platforms:expect.objectContaining({anthropic:expect.objectContaining({enabled:true}),openai:expect.objectContaining({enabled:false}),antigravity:expect.objectContaining({enabled:true})})}))
+})
+it('does not let a disabled neighbour bypass validation for new active policy changes or re-enabling', () => {
+ const source=cloneDraft(policy()), draft=cloneDraft(policy()); draft.platforms.openai.enabled=false
+ expect(canSaveShutdown(draft,source)).toBe(true)
+ draft.platforms.anthropic.thresholds.tenant_cap=1
+ expect(canSaveShutdown(draft,source)).toBe(false)
+ source.enabled=false
+ expect(canSaveShutdown(draft,source)).toBe(false)
+})
+it('requires validation again after re-enabling global Guard', async () => {
+ const w=await render()
+ await w.get('[data-test="global-switch"]').setValue(false)
+ await w.get('[data-test="quick-reason"]').trigger('click')
+ await w.get('[data-test="global-switch"]').setValue(true)
+ expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
+})
+it('rejects invalid lease values and imports, accepts boundaries and explicit shutdown packs', () => {
+ const t=platformPolicy().thresholds
+ for (const [idle,reclaim] of [[60,30],[86400,86400],[1800,180]]) expect(validLeaseDurations({...t,idle_ttl_seconds:idle,reclaim_idle_seconds:reclaim})).toBe(true)
+ for (const [idle,reclaim] of [[59,30],[86401,180],[60,61],[1800,29],[1800.5,30],[1800,30.5]]) {
+  expect(validLeaseDurations({...t,idle_ttl_seconds:idle,reclaim_idle_seconds:reclaim})).toBe(false)
+  expect(()=>importPolicyPack(JSON.stringify({thresholds:{idle_ttl_seconds:idle,reclaim_idle_seconds:reclaim}}),policy(),true)).toThrow()
+ }
+ const imported=importPolicyPack(JSON.stringify({schema:'sub2api.guard.policy_pack.v1',enabled:false,platforms:{openai:{enabled:false,thresholds:{idle_ttl_seconds:900,reclaim_idle_seconds:90}}}}),policy(),true)
+ expect(imported).toMatchObject({enabled:false,platforms:{openai:{enabled:false,thresholds:{idle_ttl_seconds:900,reclaim_idle_seconds:90}},anthropic:{enabled:true}}})
+ expect(importPolicyPack(JSON.stringify({enabled:false}),policy(),true,'antigravity').platforms.antigravity.enabled).toBe(false)
+ expect(()=>importPolicyPack(JSON.stringify({enabled:'false'}),policy(),true)).toThrow()
+})
+it('checks active platform duration bounds before validation or save', async () => {
+ const w=await render()
+ const input=w.get('[aria-label="Idle sticky lease (seconds, default 1800 = 30 minutes)"]')
+ await input.setValue(59)
+ expect(w.text()).toContain('Check every enabled platform')
+ await w.get('[data-test="validate"]').trigger('click'); await flushPromises()
+ expect(api.validate).not.toHaveBeenCalled()
+ await input.setValue(600)
+ await w.get('[aria-label="Full pool protection (seconds, default 180 = 3 minutes)"]').setValue(601)
+ await w.get('[data-test="validate"]').trigger('click'); await flushPromises()
+ expect(api.validate).not.toHaveBeenCalled()
+ await w.get('[aria-label="Full pool protection (seconds, default 180 = 3 minutes)"]').setValue(60)
+ await w.get('[data-test="validate"]').trigger('click'); await flushPromises()
+ expect(api.validate).toHaveBeenCalledWith(expect.objectContaining({enabled:true,platforms:expect.objectContaining({anthropic:expect.objectContaining({enabled:true,thresholds:expect.objectContaining({idle_ttl_seconds:600,reclaim_idle_seconds:60})})})}))
 })
