@@ -49,18 +49,43 @@ const filters = ref(emptyFilters()),
   pageSize = ref(20)
 const overview = ref<Overview | null>(null),
   runtime = ref<Runtime | null>(null)
-const guardStatus = ref<{ enabled: boolean; platforms: Record<string, boolean> }>()
-let statusVersion = 0
+type GuardStatus = { enabled: boolean; platforms: Record<string, boolean> }
+const policyStatus = ref<GuardStatus>()
+const effectiveStatus = ref<Partial<GuardStatus>>()
+const guardStatus = computed(() => ({
+  enabled: effectiveStatus.value?.enabled ?? policyStatus.value?.enabled ?? true,
+  platforms: effectiveStatus.value?.platforms ?? policyStatus.value?.platforms ?? {}
+}))
+let policyVersion = 0, effectiveVersion = 0
 function policyLoaded(policy: PolicyDocument) {
-  ++statusVersion
-  guardStatus.value = { enabled: policy.enabled ?? true, platforms: Object.fromEntries(GUARD_PLATFORMS.map(p => [p, policy.platforms[p].enabled ?? true])) }
+  ++policyVersion
+  policyStatus.value = { enabled: policy.enabled ?? true, platforms: Object.fromEntries(GUARD_PLATFORMS.map(p => [p, policy.platforms[p].enabled ?? true])) }
 }
-async function loadStatus() {
-  const version = ++statusVersion
+function runtimeLoaded(data: Runtime) {
+  effectiveStatus.value = {
+    ...effectiveStatus.value,
+    ...(data.guard_enabled === undefined ? {} : { enabled: data.guard_enabled }),
+    ...(data.platform_enabled === undefined ? {} : { platforms: data.platform_enabled })
+  }
+}
+async function refreshEffectiveStatus() {
+  const version = ++effectiveVersion
+  try {
+    const data = await guardAPI.getRuntime()
+    if (version === effectiveVersion) runtimeLoaded(data)
+  } catch { /* Retain the last actual state; policy is a fallback for legacy runtimes. */ }
+}
+function policyChanged(policy: PolicyDocument) {
+  policyLoaded(policy)
+  void refreshEffectiveStatus()
+}
+async function loadStatus(includeRuntime: boolean) {
+  if (includeRuntime) void refreshEffectiveStatus()
+  const version = ++policyVersion
   try {
     const policy = await policyAPI.getPolicy()
-    if (version === statusVersion) policyLoaded(policy)
-  } catch { /* Existing runtime status remains useful if policy reads fail. */ }
+    if (version === policyVersion) policyLoaded(policy)
+  } catch { /* Actual runtime status remains authoritative when policy reads fail. */ }
 }
 const disabledPlatforms = computed(() => GUARD_PLATFORMS.filter(p => guardStatus.value?.platforms[p] === false))
 const bypassVisible = computed(() => guardStatus.value?.enabled === false || disabledPlatforms.value.length > 0)
@@ -83,7 +108,7 @@ async function loadActive() {
   currentRequest = controller
   const version = ++serial,
     tab = activeTab.value
-  void loadStatus()
+  void loadStatus(tab !== 'runtime')
   if (tab === 'policy') { loading.value = false; error.value = ''; return }
   loading.value = true
   error.value = ''
@@ -106,13 +131,11 @@ async function loadActive() {
       const data = await guardAPI.listRequests(query, controller.signal)
       if (version === serial) result.value = data
     } else {
+      const statusRevision = ++effectiveVersion
       const data = await guardAPI.getRuntime(controller.signal)
       if (version === serial) {
         runtime.value = data
-        if (data.guard_enabled !== undefined || data.platform_enabled !== undefined) {
-          ++statusVersion
-          guardStatus.value = {enabled: data.guard_enabled ?? guardStatus.value?.enabled ?? true, platforms: data.platform_enabled ?? guardStatus.value?.platforms ?? {}}
-        }
+        if (statusRevision === effectiveVersion) runtimeLoaded(data)
       }
     }
   } catch (err) {
@@ -192,6 +215,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   currentRequest?.abort()
+  ++effectiveVersion
+  ++policyVersion
   if (poll) clearInterval(poll)
 })
 </script>
@@ -407,7 +432,7 @@ onBeforeUnmount(() => {
         />
       </section>
       <section v-show="activeTab === 'policy'" id="guard-panel-policy" role="tabpanel" aria-labelledby="guard-tab-policy">
-        <PolicyCenterPanel v-if="policyVisited" :sample="policySample" :sample-platform="policyPlatform" :refresh-token="policyRefresh" @policy="policyLoaded" />
+        <PolicyCenterPanel v-if="policyVisited" :sample="policySample" :sample-platform="policyPlatform" :refresh-token="policyRefresh" @policy="policyChanged" />
       </section>
     </div>
     <TriggerDetailDrawer

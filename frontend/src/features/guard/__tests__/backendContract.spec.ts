@@ -40,6 +40,8 @@ describe('Guard frontend against real backend handler responses', () => {
     respond(contract.runtime)
     const runtime = await guardAPI.getRuntime()
     expect(runtime).toEqual(contract.runtime.data)
+    expect(runtime.guard_enabled).toBe(true)
+    expect(runtime.platform_enabled).toEqual({anthropic:true,openai:true,antigravity:true})
     expect(runtime.quarantines[0].reason_code).toBe('TOS_VIOLATION')
   })
   it('preserves empty arrays and the shared paginator minimum of one page', async () => {
@@ -60,6 +62,8 @@ describe('Guard frontend against real backend handler responses', () => {
     respond(contract.policy)
     const policy = await policyAPI.getPolicy()
     expect(policy).toEqual(contract.policy.data)
+    expect(policy.enabled).toBe(true)
+    for (const platform of Object.values(policy.platforms)) expect(platform).toMatchObject({enabled:true,thresholds:{idle_ttl_seconds:1800,reclaim_idle_seconds:180}})
     expect(policy.platforms.anthropic.rules[0]?.action_keywords).toEqual([])
     expect(Object.keys(policy.platforms).sort()).toEqual(['anthropic', 'antigravity', 'openai'])
     expect(policy.platforms.openai.rules).toEqual([])
