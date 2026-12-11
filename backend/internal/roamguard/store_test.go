@@ -3,6 +3,7 @@ package roamguard
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"regexp"
 	"testing"
@@ -10,6 +11,46 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 )
+
+type controlPayload struct{ captured *[]byte }
+
+func (p controlPayload) Match(value driver.Value) bool {
+	s, ok := value.(string)
+	if !ok {
+		return false
+	}
+	*p.captured = []byte(s)
+	return true
+}
+
+func TestSQLTaintLineageSurvivesPersistenceWithoutAdminDisclosure(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store := NewStore(db)
+	ctx := context.Background()
+	v := ViewRequest([]byte(`{"messages":[{"role":"user","content":"rejected request"}]}`))
+	c := Control{ID: "taint-db", Kind: "taint", Tenant: Tenant{APIKeyID: 1, Key: "tenant"}, Status: "active", Version: 1, CreatedAt: time.Now(), Lineage: v.Lineage}
+	var payload []byte
+	mock.ExpectExec("INSERT INTO guard_taints").WithArgs(c.ID, c.Key, c.APIKeyID, c.AccountID, c.Status, c.Version, c.CreatedAt, c.ExpiresAt, controlPayload{&payload}).WillReturnResult(sqlmock.NewResult(1, 1))
+	if err := store.PutControl(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	mock.ExpectQuery("SELECT payload,status,version FROM guard_taints").WillReturnRows(sqlmock.NewRows([]string{"payload", "status", "version"}).AddRow(payload, "active", 1))
+	got, err := store.Controls(ctx, "taint")
+	if err != nil || len(got) != 1 || !TaintReplay(v, got[0].Lineage) {
+		t.Fatalf("persisted taint failed to block replay: %+v %v", got, err)
+	}
+	public := controlJSON(got[0])
+	if _, exists := public["lineage"]; exists {
+		t.Fatal("private lineage exposed by admin API")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestSQLControlReleaseUsesCompareAndSwapAndAtomicAudit(t *testing.T) {
 	db, mock, err := sqlmock.New()

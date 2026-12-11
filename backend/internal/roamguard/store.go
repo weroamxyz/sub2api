@@ -183,6 +183,14 @@ func table(kind string) string {
 	}
 	panic("invalid guard control kind")
 }
+
+// Stored controls retain private replay lineage without exposing it through
+// the public Control JSON contract used by the admin runtime API.
+type storedControl struct {
+	Control
+	Lineage []string `json:"lineage,omitempty"`
+}
+
 func (s *Store) PutControl(ctx context.Context, c Control) error {
 	if s.DB == nil {
 		s.mu.Lock()
@@ -190,7 +198,7 @@ func (s *Store) PutControl(ctx context.Context, c Control) error {
 		s.mu.Unlock()
 		return nil
 	}
-	b, err := json.Marshal(c)
+	b, err := json.Marshal(storedControl{Control: c, Lineage: c.Lineage})
 	if err != nil {
 		return err
 	}
@@ -215,16 +223,18 @@ func (s *Store) Controls(ctx context.Context, kind string) ([]Control, error) {
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var c Control
+		var stored storedControl
 		var b []byte
 		var status string
 		var version int
 		if err := rows.Scan(&b, &status, &version); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(b, &c); err != nil {
+		if err := json.Unmarshal(b, &stored); err != nil {
 			return nil, err
 		}
+		c := stored.Control
+		c.Lineage = stored.Lineage
 		c.Status = status
 		c.Version = version
 		out = append(out, c)
