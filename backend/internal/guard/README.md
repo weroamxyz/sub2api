@@ -1,6 +1,6 @@
 # Guard 后端
 
-版本：1.0；更新：2026-12-11。独立叶包，仅依赖通用基础设施，不导入 `service`、`repository`，不修改计费和 usage_logs 写入路径。
+版本：1.0；更新：2026-12-12。独立叶包，仅依赖通用基础设施，不导入 `service`、`repository`，不修改计费和 usage_logs 写入路径。
 
 ## 接入与身份边界
 
@@ -9,14 +9,16 @@
 | 配置 | 默认 | 用途 |
 | --- | --- | --- |
 | `GUARD_ENABLED` | `true` | 设置 `false` 旁路 Guard；内部头仍剥离，恢复原有出站行为 |
-| `GUARD_TRUSTED_API_KEY_IDS` | 空 | 逗号分隔的可信内部网关 APIKey ID；只有这些 Key 的内部租户头可成为 T1 |
+| `GUARD_TRUSTED_API_KEY_IDS` | 空 | 可选的附加可信 APIKey ID；白名单模式下与网页白名单取并集，默认信任全部时无需配置 |
 | `GUARD_HMAC_SECRET` | 服务 JWT Secret | 可使用独立、稳定的随机密钥；所有副本必须一致；轮换会改变租户键 |
 | `GUARD_IDLE_TTL_SECONDS` | `1800` | 滑动空闲租约 |
 | `GUARD_RECLAIM_IDLE_SECONDS` | `180` | 无输出中请求时允许压力回收的最短空闲时间 |
 | `GUARD_TENANT_CAP` | `2` | 底层租约池兜底配额；运行时优先使用各平台策略的 tenant_cap |
 | `GUARD_WAIT_SECONDS` | `2` | 共享请求内有界等待预算 |
 
-T1 的信任边界是专用网关 Key 和接入方服务端覆盖租户头。接入方必须删除终端用户提供的 `X-Sub2API-*` 后，使用已认证用户 ID 生成 `X-Sub2API-Tenant-ID`；仅透传终端头的接入方不得加入受信名单。所有内部头在认证捕获后立即剥离，在真实 HTTP 传输处再次剥离。
+网页策略的 `trust_all_api_keys` 默认 `true`，所有已认证 API Key 的非空租户头零配置识别为 T1；缺省旧 JSON 同样启用。关闭后仅信任 `trusted_api_key_ids`（正整数，保存时排序去重，默认 `[]`）或环境白名单中的 Key；其他请求剥离内部头后按原生元数据降为 T2/T3。策略持久化于既有 `guard_policies.payload`，保存后热生效，无需迁移或重启。租户 HMAC 始终包含 API Key ID 命名空间，相同用户编号跨 Key 不会串租户。
+
+T1 的身份质量取决于接入方服务端正确覆盖租户头。接入方必须删除终端用户提供的 `X-Sub2API-*` 后，使用已认证用户 ID 生成 `X-Sub2API-Tenant-ID`；若接入方不能确保这一点，请在网页关闭全量信任并配置专用网关 Key 白名单。所有内部头在认证捕获后立即剥离，在真实 HTTP 传输处再次剥离。
 
 T2 使用原生 device/client/session 标识或 prompt_cache_key 的命名空间 HMAC；它是弱身份，客户端可以更换，不能视为实名。T3 无法区分子租户，只降低并发、拦截具体拒绝上下文，不自动冻结整个共享 Key。任何分级均不修改共享 APIKey 状态。
 

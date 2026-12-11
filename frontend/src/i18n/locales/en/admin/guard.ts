@@ -68,6 +68,13 @@ export default {
       runtime: 'Live leases and governance',
     },
     policy: {
+      tenantTrustTitle: "Trusted tenant header mode",
+      trustAllKeys: "Trust tenant headers from all API keys (zero configuration recommended)",
+      trustAllKeysHint: "No environment configuration required. Gateways must overwrite internal headers with authenticated user IDs to identify T1 tenants. Identical user IDs stay isolated by API key. Never forward end-user supplied internal headers.",
+      trustedKeyIDs: "Trusted API key ID allowlist",
+      trustedKeyIDsHint: "Enter comma-separated positive integers, e.g. 1, 5, or leave empty. Combined with the environment allowlist; other keys fall back to T2/T3. Saving applies immediately.",
+      trustedKeyIDsInvalid: "Enter comma-separated positive integer API key IDs (e.g. 1, 5), or leave empty.",
+
     globalSwitch: "Global Guard switch",
     enabled: "Enabled",
     bypass: "Off · original passthrough",

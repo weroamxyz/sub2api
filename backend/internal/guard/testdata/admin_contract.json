@@ -3,7 +3,7 @@
     "code": 0,
     "data": {
       "status": "cleared",
-      "taint_id": "14907ec02f57f86148fbd6a79f1e5aa7",
+      "taint_id": "3e42adb3d5f5f8bbf9f2f16a588c2399",
       "version": 2
     },
     "message": "success"
@@ -22,7 +22,7 @@
   "empty_runtime": {
     "code": 0,
     "data": {
-      "as_of": "2026-12-11T14:18:44.432345Z",
+      "as_of": "2026-12-11T16:07:40.612769Z",
       "denies": [],
       "guard_enabled": true,
       "idle_ttl_seconds": 1800,
@@ -35,7 +35,8 @@
       },
       "quarantines": [],
       "reclaim_idle_seconds": 180,
-      "taints": []
+      "taints": [],
+      "trust_all_api_keys": true
     },
     "message": "success"
   },
@@ -53,15 +54,15 @@
         "deny_id": "",
         "effective_until": null,
         "egress_mode": "direct",
-        "event_id": "26b318c1a518e2bdb45af9aa80ef9e68",
+        "event_id": "f52982c311055fe67f4dcb55c040cd9c",
         "evidence_status": "available",
         "http_status_client": 200,
         "http_status_upstream": 200,
         "inbound_protocol": "anthropic",
-        "logical_request_id": "bd4eed010fa88e649e7120f799137ebb",
+        "logical_request_id": "27aa2c0e383f499d5e6650063702b7ee",
         "model": "test",
         "no_replay": true,
-        "occurred_at": "2026-12-11T22:18:44.432484+08:00",
+        "occurred_at": "2026-12-12T00:07:40.612993+08:00",
         "parent_event_id": null,
         "platform": "anthropic",
         "provider_reason": "refusal",
@@ -76,14 +77,14 @@
         "stage": "upstream",
         "stop_reason": "refusal",
         "summary": "refusal: ",
-        "taint_id": "14907ec02f57f86148fbd6a79f1e5aa7",
+        "taint_id": "3e42adb3d5f5f8bbf9f2f16a588c2399",
         "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
         "tenant_label": "user:101",
         "tenant_source": "trusted_header",
         "tenant_trust": "T1"
       },
       "evidence_meta": {
-        "expires_at": "2026-12-14T22:18:44.432484+08:00",
+        "expires_at": "2026-12-15T00:07:40.612993+08:00",
         "status": "available"
       },
       "threshold": {
@@ -95,8 +96,8 @@
         {
           "category": "frontier_llm",
           "decision": "block_request",
-          "event_id": "26b318c1a518e2bdb45af9aa80ef9e68",
-          "occurred_at": "2026-12-11T22:18:44.432484+08:00",
+          "event_id": "f52982c311055fe67f4dcb55c040cd9c",
+          "occurred_at": "2026-12-12T00:07:40.612993+08:00",
           "stage": "upstream",
           "summary": "refusal: "
         }
@@ -107,9 +108,9 @@
   "evidence": {
     "code": 0,
     "data": {
-      "event_id": "26b318c1a518e2bdb45af9aa80ef9e68",
+      "event_id": "f52982c311055fe67f4dcb55c040cd9c",
       "evidence_status": "available",
-      "expires_at": "2026-12-14T22:18:44.432484+08:00",
+      "expires_at": "2026-12-15T00:07:40.612993+08:00",
       "snapshot": {
         "capture": {
           "omitted_paths": [
@@ -169,9 +170,9 @@
   "expired_evidence": {
     "code": 0,
     "data": {
-      "event_id": "26b318c1a518e2bdb45af9aa80ef9e68",
+      "event_id": "f52982c311055fe67f4dcb55c040cd9c",
       "evidence_status": "expired",
-      "expires_at": "2026-12-11T22:17:44.434192+08:00",
+      "expires_at": "2026-12-12T00:06:40.616229+08:00",
       "snapshot": null
     },
     "message": "success"
@@ -211,15 +212,15 @@
           "deny_id": "",
           "effective_until": null,
           "egress_mode": "direct",
-          "event_id": "8a427954a4bc38fe0207c491e1276095",
+          "event_id": "41bf16815c396e2d56b71c159c5790b5",
           "evidence_status": "available",
           "http_status_client": 200,
           "http_status_upstream": 0,
           "inbound_protocol": "anthropic",
-          "logical_request_id": "17e113a4f9eba42164220b1f6a4edeca",
+          "logical_request_id": "01d8da228505af125bde18b270136479",
           "model": "test",
           "no_replay": false,
-          "occurred_at": "2026-12-11T22:18:44.433653+08:00",
+          "occurred_at": "2026-12-12T00:07:40.615277+08:00",
           "parent_event_id": null,
           "platform": "anthropic",
           "provider_reason": "simhash_burst_v1",
@@ -253,7 +254,7 @@
   "overview": {
     "code": 0,
     "data": {
-      "as_of": "2026-12-11T14:18:44.432837Z",
+      "as_of": "2026-12-11T16:07:40.613604Z",
       "kpis": {
         "account_terminal_events": 0,
         "distillation_or_reasoning_requests": 1,
@@ -283,7 +284,7 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "blocked_requests": 0,
-          "latest_event_id": "26b318c1a518e2bdb45af9aa80ef9e68",
+          "latest_event_id": "f52982c311055fe67f4dcb55c040cd9c",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
           "tenant_trust": "T1",
@@ -293,7 +294,7 @@
       "trends": [
         {
           "account_terminal": 0,
-          "bucket_start": "2026-12-11T14:15:00Z",
+          "bucket_start": "2026-12-11T16:05:00Z",
           "by_category": {
             "content_filter": 0,
             "cyber": 0,
@@ -315,9 +316,9 @@
         }
       ],
       "window": {
-        "end_time": "2026-12-11T14:19:44.432773Z",
+        "end_time": "2026-12-11T16:08:40.613447Z",
         "granularity": "5m",
-        "start_time": "2026-12-11T14:17:44.432772Z"
+        "start_time": "2026-12-11T16:06:40.613446Z"
       }
     },
     "message": "success"
@@ -397,6 +398,8 @@
           }
         }
       },
+      "trust_all_api_keys": true,
+      "trusted_api_key_ids": [],
       "updated_at": "1970-01-01T00:00:00Z",
       "updated_by": "system",
       "version": 1
@@ -480,17 +483,19 @@
             }
           }
         },
-        "updated_at": "2026-12-11T14:18:44.433515Z",
+        "trust_all_api_keys": true,
+        "trusted_api_key_ids": [],
+        "updated_at": "2026-12-11T16:07:40.61498Z",
         "updated_by": "admin:\u003cnil\u003e",
         "version": 2
       },
-      "exported_at": "2026-12-11T14:18:44.433741Z",
+      "exported_at": "2026-12-11T16:07:40.615433Z",
       "observe_hit_samples": [
         {
           "category": "simhash_burst",
-          "event_id": "8a427954a4bc38fe0207c491e1276095",
+          "event_id": "41bf16815c396e2d56b71c159c5790b5",
           "last_user_turn_redacted": "ordinary observation sample",
-          "occurred_at": "2026-12-11T22:18:44.433653+08:00",
+          "occurred_at": "2026-12-12T00:07:40.615277+08:00",
           "platform": "anthropic",
           "refusal_explanation_redacted": "",
           "stop_reason": ""
@@ -568,17 +573,19 @@
             }
           }
         },
-        "schema": "sub2api.guard.policy_pack.v1"
+        "schema": "sub2api.guard.policy_pack.v1",
+        "trust_all_api_keys": true,
+        "trusted_api_key_ids": []
       },
       "schema": "sub2api.guard.tuning_bundle.v1",
       "summary": {
         "by_category": [
           {
-            "category": "simhash_burst",
+            "category": "frontier_llm",
             "count": 1
           },
           {
-            "category": "frontier_llm",
+            "category": "simhash_burst",
             "count": 1
           }
         ],
@@ -588,9 +595,9 @@
       "upstream_refusal_samples": [
         {
           "category": "frontier_llm",
-          "event_id": "26b318c1a518e2bdb45af9aa80ef9e68",
+          "event_id": "f52982c311055fe67f4dcb55c040cd9c",
           "last_user_turn_redacted": "ordinary request",
-          "occurred_at": "2026-12-11T22:18:44.432484+08:00",
+          "occurred_at": "2026-12-12T00:07:40.612993+08:00",
           "platform": "anthropic",
           "refusal_explanation_redacted": "",
           "stop_reason": "refusal"
@@ -675,7 +682,9 @@
           }
         }
       },
-      "updated_at": "2026-12-11T14:18:44.433515Z",
+      "trust_all_api_keys": true,
+      "trusted_api_key_ids": [],
+      "updated_at": "2026-12-11T16:07:40.61498Z",
       "updated_by": "admin:\u003cnil\u003e",
       "version": 2
     },
@@ -759,15 +768,15 @@
           "deny_id": "",
           "effective_until": null,
           "egress_mode": "direct",
-          "event_id": "26b318c1a518e2bdb45af9aa80ef9e68",
+          "event_id": "f52982c311055fe67f4dcb55c040cd9c",
           "evidence_status": "available",
           "http_status_client": 200,
           "http_status_upstream": 200,
           "inbound_protocol": "anthropic",
-          "logical_request_id": "bd4eed010fa88e649e7120f799137ebb",
+          "logical_request_id": "27aa2c0e383f499d5e6650063702b7ee",
           "model": "test",
           "no_replay": true,
-          "occurred_at": "2026-12-11T22:18:44.432484+08:00",
+          "occurred_at": "2026-12-12T00:07:40.612993+08:00",
           "parent_event_id": null,
           "platform": "anthropic",
           "provider_reason": "refusal",
@@ -782,7 +791,7 @@
           "stage": "upstream",
           "stop_reason": "refusal",
           "summary": "refusal: ",
-          "taint_id": "14907ec02f57f86148fbd6a79f1e5aa7",
+          "taint_id": "3e42adb3d5f5f8bbf9f2f16a588c2399",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
           "tenant_source": "trusted_header",
@@ -799,7 +808,7 @@
   "runtime": {
     "code": 0,
     "data": {
-      "as_of": "2026-12-11T14:18:44.432958Z",
+      "as_of": "2026-12-11T16:07:40.613999Z",
       "denies": [
         {
           "account_id": 8,
@@ -807,13 +816,13 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "category": "frontier_llm",
-          "created_at": "2026-12-11T22:18:44.432518+08:00",
+          "created_at": "2026-12-12T00:07:40.613041+08:00",
           "deny_id": "deny-contract",
-          "expires_at": "2026-12-11T23:18:44.432518+08:00",
+          "expires_at": "2026-12-12T01:07:40.613041+08:00",
           "platform": "anthropic",
           "reason": "review required",
           "reason_code": "TOS_VIOLATION",
-          "source_event_id": "26b318c1a518e2bdb45af9aa80ef9e68",
+          "source_event_id": "f52982c311055fe67f4dcb55c040cd9c",
           "status": "active",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
@@ -829,11 +838,11 @@
         {
           "account_id": 8,
           "account_name": "Account 8",
-          "acquired_at": "2026-12-11T22:18:44.43252+08:00",
+          "acquired_at": "2026-12-12T00:07:40.613044+08:00",
           "epoch": 1,
-          "idle_expires_at": "2026-12-11T22:48:44.43252+08:00",
+          "idle_expires_at": "2026-12-12T00:37:40.613044+08:00",
           "inflight": 1,
-          "last_activity_at": "2026-12-11T22:18:44.43252+08:00",
+          "last_activity_at": "2026-12-12T00:07:40.613044+08:00",
           "platform": "anthropic",
           "reclaimable": false,
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
@@ -853,13 +862,13 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "category": "frontier_llm",
-          "created_at": "2026-12-11T22:18:44.432518+08:00",
+          "created_at": "2026-12-12T00:07:40.613042+08:00",
           "expires_at": null,
           "platform": "anthropic",
           "quarantine_id": "quarantine-contract",
           "reason": "review required",
           "reason_code": "TOS_VIOLATION",
-          "source_event_id": "26b318c1a518e2bdb45af9aa80ef9e68",
+          "source_event_id": "f52982c311055fe67f4dcb55c040cd9c",
           "status": "active",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
@@ -876,22 +885,23 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "category": "frontier_llm",
-          "created_at": "2026-12-11T22:18:44.432514+08:00",
-          "expires_at": "2026-12-11T22:48:44.432513+08:00",
-          "parent_event_id": "26b318c1a518e2bdb45af9aa80ef9e68",
+          "created_at": "2026-12-12T00:07:40.613038+08:00",
+          "expires_at": "2026-12-12T00:37:40.613037+08:00",
+          "parent_event_id": "f52982c311055fe67f4dcb55c040cd9c",
           "platform": "anthropic",
           "reason": "refusal",
           "reason_code": "",
-          "source_event_id": "26b318c1a518e2bdb45af9aa80ef9e68",
+          "source_event_id": "f52982c311055fe67f4dcb55c040cd9c",
           "status": "active",
-          "taint_id": "14907ec02f57f86148fbd6a79f1e5aa7",
+          "taint_id": "3e42adb3d5f5f8bbf9f2f16a588c2399",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
           "tenant_source": "trusted_header",
           "tenant_trust": "T1",
           "version": 1
         }
-      ]
+      ],
+      "trust_all_api_keys": true
     },
     "message": "success"
   },

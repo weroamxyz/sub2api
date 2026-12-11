@@ -122,8 +122,20 @@ function importPlatformPack(text: string, draft: PlatformPolicy, observe: boolea
 export const GUARD_PLATFORMS: GuardPlatform[] = ['anthropic', 'openai', 'antigravity']
 export const cloneDraft = (value: PolicyDraft): PolicyDraft => ({
   enabled: value.enabled ?? true,
+  trust_all_api_keys: value.trust_all_api_keys ?? true,
+  trusted_api_key_ids: normalizeTrustedKeyIDs(value.trusted_api_key_ids ?? []),
   platforms: Object.fromEntries(GUARD_PLATFORMS.map(platform => [platform, clonePlatform(value.platforms[platform])])) as PolicyDraft['platforms']
 })
+export function normalizeTrustedKeyIDs(ids: unknown): number[] {
+  if (!Array.isArray(ids) || !ids.every(id => Number.isSafeInteger(id) && id > 0)) throw new Error('invalid_trusted_key_ids')
+  return [...new Set<number>(ids)].sort((a, b) => a - b)
+}
+export function parseTrustedKeyIDs(value: string): number[] {
+  if (!value.trim()) return []
+  const parts = value.split(',').map(s => s.trim())
+  if (parts.some(s => !/^[1-9]\d*$/.test(s))) throw new Error('invalid_trusted_key_ids')
+  return normalizeTrustedKeyIDs(parts.map(Number))
+}
 export function validLeaseDurations(t: PlatformPolicy['thresholds']): boolean {
   return Number.isInteger(t.idle_ttl_seconds) && t.idle_ttl_seconds >= 60 && t.idle_ttl_seconds <= 86400 &&
     Number.isInteger(t.reclaim_idle_seconds) && t.reclaim_idle_seconds >= 30 && t.reclaim_idle_seconds <= t.idle_ttl_seconds
@@ -156,6 +168,9 @@ export function importPolicyPack(text: string, draft: PolicyDraft, observe: bool
     return result
   }
   if (pack.platforms) {
+    if (pack.trust_all_api_keys !== undefined && typeof pack.trust_all_api_keys !== 'boolean') throw new Error('invalid_pack')
+    next.trust_all_api_keys = pack.trust_all_api_keys ?? true
+    next.trusted_api_key_ids = normalizeTrustedKeyIDs(pack.trusted_api_key_ids ?? [])
     if (pack.enabled !== undefined) {
       if (typeof pack.enabled !== 'boolean') throw new Error('invalid_pack')
       next.enabled = pack.enabled

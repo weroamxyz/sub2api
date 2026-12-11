@@ -65,7 +65,7 @@ func TestObserveRulesTaintAndBurstAllowWithoutNoReplay(t *testing.T) {
 				p.Platforms["anthropic"].Thresholds.SimhashBurstLimit = 1
 				p.Platforms["anthropic"].Thresholds.SimhashBurstRPM = 1
 			}
-			r.Store.policy = &p
+			publishPolicy(t, r, p)
 			if err := r.Precheck(ctx); err != nil || NoReplay(ctx) {
 				t.Fatal(err, "observation blocked request")
 			}

@@ -67,6 +67,13 @@ export default {
       runtime: '实时租约与治理',
     },
     policy: {
+      tenantTrustTitle: "可信租户头识别模式",
+      trustAllKeys: "信任所有 API 密钥的租户头（零配置推荐）",
+      trustAllKeysHint: "默认无需环境变量。接入网关使用已认证用户的 用户 ID 覆盖租户头后即可识别为 T1；同一用户编号按 API Key 隔离。接入方必须覆盖终端用户提供的内部头。",
+      trustedKeyIDs: "可信 API Key ID 白名单",
+      trustedKeyIDsHint: "使用英文逗号分隔正整数，例如 1, 5；可留空。与环境变量白名单取并集，其他 Key 降为 T2/T3。保存后立即生效。",
+      trustedKeyIDsInvalid: "请输入逗号分隔的正整数 API Key ID（例如 1, 5），或留空。",
+
     globalSwitch: "全局风控总开关",
     enabled: "已启用",
     bypass: "已关闭·原版直通",

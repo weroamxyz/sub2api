@@ -3,7 +3,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en/admin/guard'
 import Panel from '../components/PolicyCenterPanel.vue'
-import { applyPreset, importPolicyPack, cloneDraft, canSaveShutdown, validLeaseDurations } from '../policyModel'
+import { applyPreset, importPolicyPack, cloneDraft, canSaveShutdown, validLeaseDurations, parseTrustedKeyIDs } from '../policyModel'
 import type { PolicyDocument, PlatformPolicy, PolicyRule, PolicyValidationResult } from '../policyTypes'
 const api = vi.hoisted(() => ({
   getPolicy: vi.fn(),
@@ -45,7 +45,7 @@ function platformPolicy(): PlatformPolicy {
     rules: [rule()]
   }
 }
-function policy(): PolicyDocument { return {enabled:true,version:3, updated_at:'now', updated_by:'admin', benign_corpus_count:30, platforms:{anthropic:platformPolicy(),openai:applyPreset(platformPolicy(),'balanced','openai'),antigravity:applyPreset(platformPolicy(),'balanced','antigravity')}} }
+function policy(): PolicyDocument { return {trust_all_api_keys:true,trusted_api_key_ids:[],enabled:true,version:3, updated_at:'now', updated_by:'admin', benign_corpus_count:30, platforms:{anthropic:platformPolicy(),openai:applyPreset(platformPolicy(),'balanced','openai'),antigravity:applyPreset(platformPolicy(),'balanced','antigravity')}} }
 function valid(): PolicyValidationResult {
   return {
     valid: true,
@@ -246,6 +246,10 @@ it('exports bundle as JSON and copies AI instructions with redacted data', async
   expect(anchor).toHaveBeenCalled()
   await click(w, 'Copy AI instructions and samples')
   expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Tune safely'))
+  const revoke = URL.revokeObjectURL
+  w.unmount()
+  wrapper = undefined
+  expect(revoke).toHaveBeenCalledWith('blob:test')
   vi.unstubAllGlobals()
 })
 
@@ -416,4 +420,42 @@ it('checks active platform duration bounds before validation or save', async () 
  await w.get('[aria-label="Full pool protection (seconds, default 180 = 3 minutes)"]').setValue(60)
  await w.get('[data-test="validate"]').trigger('click'); await flushPromises()
  expect(api.validate).toHaveBeenCalledWith(expect.objectContaining({enabled:true,platforms:expect.objectContaining({anthropic:expect.objectContaining({enabled:true,thresholds:expect.objectContaining({idle_ttl_seconds:600,reclaim_idle_seconds:60})})})}))
+})
+
+it('defaults legacy and imported trust fields and rejects invalid key IDs', () => {
+ const legacy = policy() as Partial<PolicyDocument>
+ delete legacy.trust_all_api_keys
+ delete legacy.trusted_api_key_ids
+ expect(cloneDraft(legacy as PolicyDocument)).toMatchObject({trust_all_api_keys:true,trusted_api_key_ids:[]})
+ expect(parseTrustedKeyIDs('5, 1, 5')).toEqual([1,5])
+ expect(parseTrustedKeyIDs('')).toEqual([])
+ for (const value of ['0','-1','1.5','1,,2','foo','9007199254740992']) expect(() => parseTrustedKeyIDs(value)).toThrow()
+ const draft=policy();draft.trust_all_api_keys=false;draft.trusted_api_key_ids=[7]
+ expect(importPolicyPack(JSON.stringify({platforms:{openai:{preset:'strict'}}}),draft,true)).toMatchObject({trust_all_api_keys:true,trusted_api_key_ids:[]})
+ expect(importPolicyPack(JSON.stringify({platforms:{openai:{preset:'strict'}},trust_all_api_keys:false,trusted_api_key_ids:[9,2,9]}),draft,true)).toMatchObject({trust_all_api_keys:false,trusted_api_key_ids:[2,9]})
+ expect(importPolicyPack(JSON.stringify({preset:'strict'}),draft,true)).toMatchObject({trust_all_api_keys:false,trusted_api_key_ids:[7]})
+ for (const ids of [[0],[-1],['1'],[1.5]]) expect(() => importPolicyPack(JSON.stringify({platforms:{openai:{preset:'strict'}},trusted_api_key_ids:ids}),draft,true)).toThrow()
+})
+it('switches tenant trust modes, validates IDs and sends hot policy payloads', async () => {
+ const w=await render()
+ expect((w.get('[data-test="trust-all-keys"]').element as HTMLInputElement).checked).toBe(true)
+ expect(w.find('[data-test="trusted-key-ids"]').exists()).toBe(false)
+ await w.get('[data-test="trust-all-keys"]').setValue(false)
+ await w.get('[data-test="trusted-key-ids"]').setValue('5, 1, 5')
+ await flushPromises()
+ await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('trusted gateway review')
+ await click(w,'Validate and run sandbox')
+ expect(api.validate).toHaveBeenLastCalledWith(expect.objectContaining({trust_all_api_keys:false,trusted_api_key_ids:[1,5]}))
+ await w.get('[data-test="save"]').trigger('click');await flushPromises()
+ expect(api.save).toHaveBeenLastCalledWith(expect.objectContaining({trust_all_api_keys:false,trusted_api_key_ids:[1,5]}))
+ await w.get('[data-test="trust-all-keys"]').setValue(false)
+ await w.get('[data-test="trusted-key-ids"]').setValue('0, 2')
+ await w.get('[data-test="global-switch"]').setValue(false)
+ await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('emergency shutdown')
+ expect(w.get('[data-test="trusted-key-ids"]').attributes('aria-invalid')).toBe('true')
+ expect(w.get('[data-test="save"]').attributes()).toHaveProperty('disabled')
+ await w.get('[data-test="trust-all-keys"]').setValue(true)
+ await flushPromises()
+ expect(w.find('#guard-key-ids-error').exists()).toBe(false)
+ expect(w.get('[data-test="save"]').attributes()).not.toHaveProperty('disabled')
 })

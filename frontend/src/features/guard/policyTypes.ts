@@ -33,7 +33,7 @@ export interface PlatformPolicy {
   thresholds: PolicyThresholds
   rules: PolicyRule[]
 }
-export interface PolicyDraft { enabled: boolean; platforms: Record<GuardPlatform, PlatformPolicy> }
+export interface PolicyDraft { trust_all_api_keys: boolean; trusted_api_key_ids: number[]; enabled: boolean; platforms: Record<GuardPlatform, PlatformPolicy> }
 export interface PolicyDocument extends PolicyDraft {
   version: number
   updated_at: string

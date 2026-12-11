@@ -28,6 +28,7 @@ type Scope struct {
 	mu                        sync.Mutex
 	seen                      map[string]bool
 	wsHash                    string
+	tenantHeader              string
 	wsCompleted               bool
 	ingressChecked            bool
 	evaluatedPlatform         string
@@ -111,7 +112,8 @@ func New(c Config, store *Store, rdb *redis.Client) *Runtime {
 func SetDefault(r *Runtime) { defaultRuntime.Store(r) }
 func Default() *Runtime     { return defaultRuntime.Load() }
 func (r *Runtime) Begin(h http.Header, body []byte, id int64, name, path string) *Scope {
-	t := ExtractTenant(h, body, id, name, r.Config)
+	tenantHeader := h.Get("X-Sub2API-Tenant-ID")
+	t := r.extractTenant(context.Background(), h, body, id, name)
 	protocol := "anthropic"
 	if contains(path, ":generateContent") || contains(path, ":streamGenerateContent") {
 		protocol = "gemini"
@@ -132,7 +134,7 @@ func (r *Runtime) Begin(h http.Header, body []byte, id int64, name, path string)
 			m["model"] = strings.Split(parts[len(parts)-1], ":")[0]
 		}
 	}
-	return &Scope{runtime: r, Tenant: t, ID: newID(), Path: path, Protocol: protocol, Model: text(m["model"]), View: ViewRequest(body), seen: map[string]bool{}, active: map[int64]int{}, checked: map[string]bool{}}
+	return &Scope{runtime: r, tenantHeader: tenantHeader, Tenant: t, ID: newID(), Path: path, Protocol: protocol, Model: text(m["model"]), View: ViewRequest(body), seen: map[string]bool{}, active: map[int64]int{}, checked: map[string]bool{}}
 }
 func contains(s, x string) bool {
 	for i := 0; i+len(x) <= len(s); i++ {

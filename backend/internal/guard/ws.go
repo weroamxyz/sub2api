@@ -44,9 +44,11 @@ func (r *Runtime) CheckWSFrame(ctx context.Context, body []byte) error {
 	scope.seen = map[string]bool{}
 	scope.checked = map[string]bool{}
 	scope.noReplay.Store(false)
-	if scope.Tenant.Trust == "T3" {
-		t := ExtractTenant(http.Header{}, body, scope.Tenant.APIKeyID, scope.Tenant.APIKeyName, r.Config)
-		if t.Trust != "T3" {
+	if scope.tenantHeader != "" || scope.Tenant.Trust == "T3" {
+		h := http.Header{}
+		h.Set("X-Sub2API-Tenant-ID", scope.tenantHeader)
+		t := r.extractTenant(ctx, h, body, scope.Tenant.APIKeyID, scope.Tenant.APIKeyName)
+		if scope.tenantHeader != "" || t.Trust != "T3" {
 			scope.Tenant = t
 		}
 	}

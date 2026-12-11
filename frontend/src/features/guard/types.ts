@@ -229,6 +229,7 @@ export interface AccountQuarantine {
   source_event_id: string
 }
 export interface Runtime {
+  trust_all_api_keys?: boolean
   guard_enabled?: boolean
   platform_enabled?: Record<Platform, boolean>
   as_of: string

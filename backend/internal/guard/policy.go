@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -44,6 +45,8 @@ type PlatformPolicy struct {
 	Rules      []PolicyRule     `json:"rules"`
 }
 type Policy struct {
+	TrustAllAPIKeys   bool                       `json:"trust_all_api_keys"`
+	TrustedAPIKeyIDs  []int64                    `json:"trusted_api_key_ids"`
 	Enabled           bool                       `json:"enabled"`
 	Version           int                        `json:"version"`
 	UpdatedAt         time.Time                  `json:"updated_at"`
@@ -97,15 +100,27 @@ func PresetPlatformPolicy(platform, preset string) *PlatformPolicy {
 	return &PlatformPolicy{Enabled: true, Preset: preset, Thresholds: t, Rules: []PolicyRule{{RuleID: "hidden_reasoning_extraction_v1", Name: "Hidden reasoning extraction", Category: "reasoning_extraction", Mode: mode, Builtin: true, MatchType: "regex", Pattern: extraction.String(), ActionKeywords: []string{}, TargetKeywords: []string{}, MaxDistance: 60, Description: "Explicit requests for private reasoning traces"}}}
 }
 func PresetPolicy(preset string) Policy {
-	p := Policy{Enabled: true, Version: 1, UpdatedAt: time.Unix(0, 0).UTC(), UpdatedBy: "system", Platforms: map[string]*PlatformPolicy{}, BenignCorpusCount: len(benignCorpus)}
+	p := Policy{Enabled: true, TrustAllAPIKeys: true, TrustedAPIKeyIDs: []int64{}, Version: 1, UpdatedAt: time.Unix(0, 0).UTC(), UpdatedBy: "system", Platforms: map[string]*PlatformPolicy{}, BenignCorpusCount: len(benignCorpus)}
 	for _, platform := range Platforms {
 		p.Platforms[platform] = PresetPlatformPolicy(platform, preset)
 	}
 	return p
 }
 func compilePolicy(p Policy) (*compiledPolicy, []string) {
+	p.TrustedAPIKeyIDs = slices.Clone(p.TrustedAPIKeyIDs)
+	if p.TrustedAPIKeyIDs == nil {
+		p.TrustedAPIKeyIDs = []int64{}
+	}
+	slices.Sort(p.TrustedAPIKeyIDs)
+	p.TrustedAPIKeyIDs = slices.Compact(p.TrustedAPIKeyIDs)
 	out := &compiledPolicy{Policy: p, Patterns: map[string]*regexp.Regexp{}}
 	errs := []string{}
+	for _, id := range p.TrustedAPIKeyIDs {
+		if id <= 0 {
+			errs = append(errs, "trusted_api_key_ids must contain positive integers")
+			break
+		}
+	}
 	if len(p.Platforms) != 3 {
 		errs = append(errs, "exactly three platforms required")
 	}
@@ -322,9 +337,12 @@ func (r *Runtime) policyThresholds(platforms ...string) PolicyThresholds {
 // Defaults are applied only to absent fields, preserving explicit false/zero.
 func (p *Policy) UnmarshalJSON(b []byte) error {
 	type plain Policy
-	v := plain{Enabled: true}
+	v := plain{Enabled: true, TrustAllAPIKeys: true, TrustedAPIKeyIDs: []int64{}}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
+	}
+	if v.TrustedAPIKeyIDs == nil {
+		v.TrustedAPIKeyIDs = []int64{}
 	}
 	*p = Policy(v)
 	return nil

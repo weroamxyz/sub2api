@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { policyAPI } from '../policyApi'
-import { applyPreset, cloneDraft, importPolicyPack, GUARD_PLATFORMS, validActiveLeases, canSaveShutdown } from '../policyModel'
+import { applyPreset, cloneDraft, importPolicyPack, GUARD_PLATFORMS, validActiveLeases, canSaveShutdown, parseTrustedKeyIDs } from '../policyModel'
 import type {
   GuardPlatform,
   PolicyDocument,
@@ -23,6 +23,22 @@ const selected = ref<GuardPlatform>(props.samplePlatform || 'anthropic')
 const fullDraft = ref<PolicyDraft>()
 const draft = computed({get: () => fullDraft.value?.platforms[selected.value], set: value => {if (value && fullDraft.value) fullDraft.value.platforms[selected.value] = value}})
 const platformSamples = ref<Record<GuardPlatform, string>>({anthropic:'', openai:'', antigravity:''})
+const trustedKeyIDsText = ref('')
+const trustedKeyIDsValid = computed(() => {
+  try { parseTrustedKeyIDs(trustedKeyIDsText.value); return true } catch { return false }
+})
+watch(() => fullDraft.value?.trusted_api_key_ids, ids => { trustedKeyIDsText.value = (ids ?? []).join(', ') })
+watch(() => fullDraft.value?.trust_all_api_keys, enabled => {
+  if (enabled) trustedKeyIDsText.value = (fullDraft.value?.trusted_api_key_ids ?? []).join(', ')
+})
+function updateTrustedKeys(event: Event) {
+  trustedKeyIDsText.value = (event.target as HTMLInputElement).value
+  if (trustedKeyIDsValid.value && fullDraft.value) {
+    const ids = parseTrustedKeyIDs(trustedKeyIDsText.value)
+    if (JSON.stringify(ids) !== JSON.stringify(fullDraft.value.trusted_api_key_ids)) fullDraft.value.trusted_api_key_ids = ids
+  }
+  validation.value = undefined
+}
 const exportAll = ref(false)
 const validation = ref<PolicyValidationResult>()
 const samples = computed({get:()=>platformSamples.value[selected.value], set:value=>{platformSamples.value[selected.value]=value}})
@@ -43,6 +59,7 @@ const editor = ref<PolicyRule>()
 const modal = ref<HTMLElement>()
 let restoreFocus: HTMLElement | null = null
 let unlock: (() => void) | undefined
+const pendingDownloads = new Map<string, ReturnType<typeof setTimeout>>()
 watch(
   () => importOpen.value || !!editor.value,
   async (open) => {
@@ -58,7 +75,14 @@ watch(
     }
   }
 )
-onBeforeUnmount(() => unlock?.())
+onBeforeUnmount(() => {
+  unlock?.()
+  for (const [url, timer] of pendingDownloads) {
+    clearTimeout(timer)
+    URL.revokeObjectURL(url)
+  }
+  pendingDownloads.clear()
+})
 function trap(event: KeyboardEvent) {
   if (event.key !== 'Tab') return
   const elements = [
@@ -96,7 +120,7 @@ const hasBlock = computed(() => fullDraft.value?.enabled && GUARD_PLATFORMS.some
 }))
 const shutdown = computed(() => !!fullDraft.value && !!document.value && canSaveShutdown(fullDraft.value, cloneDraft(document.value)))
 const durationsValid = computed(() => !!fullDraft.value && validActiveLeases(fullDraft.value))
-const canSave = computed(() => !busy.value && !conflict.value && durationsValid.value &&
+const canSave = computed(() => !busy.value && !conflict.value && durationsValid.value && trustedKeyIDsValid.value &&
   (shutdown.value || (!!validation.value?.valid && (!hasBlock.value ||
     (!!validation.value?.can_activate_block && !validation.value.benign_conflicts.length)))) &&
   reason.value.trim().length >= 3 && reason.value.trim().length <= 1000)
@@ -151,7 +175,7 @@ function custom() {
   if (draft.value) draft.value.preset = 'custom'
 }
 async function validate() {
-  if (!draft.value || busy.value || !durationsValid.value) return
+  if (!draft.value || busy.value || !durationsValid.value || !trustedKeyIDsValid.value) return
   busy.value = true
   error.value = ''
   try {
@@ -245,7 +269,10 @@ async function exportSamples() {
     a.href = url
     a.download = 'guard-tuning-bundle.json'
     a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    pendingDownloads.set(url, setTimeout(() => {
+      pendingDownloads.delete(url)
+      URL.revokeObjectURL(url)
+    }, 1000))
   } catch {
     error.value = tr('exportFailed')
   } finally {
@@ -348,6 +375,17 @@ function remove(rule: PolicyRule) {
           <span class="rounded-full px-3 py-1 text-xs" :class="fullDraft.enabled ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-gray-100 text-gray-700 dark:bg-dark-700 dark:text-gray-200'">{{ tr(fullDraft.enabled ? 'enabled' : 'bypass') }}</span>
         </label>
         <p class="mt-3 text-sm">{{ tr('globalSwitchHint') }}</p>
+      </section>
+      <section class="card p-5 space-y-3" data-test="tenant-trust-card">
+        <h3 class="text-lg font-semibold">{{ tr('tenantTrustTitle') }}</h3>
+        <label class="flex items-center gap-3 font-semibold"><input v-model="fullDraft.trust_all_api_keys" type="checkbox" role="switch" :disabled="busy || conflict" :aria-label="tr('trustAllKeys')" data-test="trust-all-keys" class="h-5 w-5" />{{ tr('trustAllKeys') }}</label>
+        <p class="text-sm text-gray-600 dark:text-gray-300">{{ tr('trustAllKeysHint') }}</p>
+        <div v-if="!fullDraft.trust_all_api_keys" class="space-y-2">
+          <label class="block text-sm font-medium" for="guard-trusted-key-ids">{{ tr('trustedKeyIDs') }}</label>
+          <input id="guard-trusted-key-ids" :value="trustedKeyIDsText" :disabled="busy || conflict" :aria-invalid="!trustedKeyIDsValid" :aria-describedby="trustedKeyIDsValid ? 'guard-key-ids-hint' : 'guard-key-ids-error'" data-test="trusted-key-ids" class="input w-full" placeholder="1, 5" @input="updateTrustedKeys" />
+          <p id="guard-key-ids-hint" class="text-sm text-gray-600 dark:text-gray-300">{{ tr('trustedKeyIDsHint') }}</p>
+        </div>
+        <p v-if="!trustedKeyIDsValid" id="guard-key-ids-error" role="alert" class="text-sm text-red-600 dark:text-red-300">{{ tr('trustedKeyIDsInvalid') }}</p>
       </section>
       <section class="card p-5 space-y-3">
         <div class="flex flex-wrap gap-2" role="group" :aria-label="tr('platformConfiguration')"><button v-for="platform in GUARD_PLATFORMS" :key="platform" class="btn" :class="selected === platform ? 'btn-primary' : 'btn-secondary'" :aria-pressed="selected === platform" :disabled="busy || !!editor || importOpen" :data-test="`platform-${platform}`" @click="selected = platform">{{ tr(platform) }}<span class="ml-2 inline-flex items-center gap-1 text-xs"><span class="h-2 w-2 rounded-full" :class="fullDraft.platforms[platform].enabled ? 'bg-emerald-400' : 'bg-gray-400'" />{{ tr(fullDraft.platforms[platform].enabled ? 'enabled' : 'bypass') }}</span></button></div>
