@@ -18,6 +18,7 @@ import (
 
 type contextKey struct{}
 type Scope struct {
+	runtime                   *Runtime
 	Platform                  string
 	checked                   map[string]bool
 	precheckMu                sync.Mutex
@@ -38,6 +39,9 @@ type Scope struct {
 	active                    map[int64]int
 }
 
+func (s *Scope) platform() string            { s.mu.Lock(); defer s.mu.Unlock(); return s.Platform }
+func (s *Scope) setPlatform(platform string) { s.mu.Lock(); s.Platform = platform; s.mu.Unlock() }
+
 func WithScope(ctx context.Context, s *Scope) context.Context {
 	return context.WithValue(ctx, contextKey{}, s)
 }
@@ -48,7 +52,20 @@ func FromContext(ctx context.Context) *Scope {
 	s, _ := ctx.Value(contextKey{}).(*Scope)
 	return s
 }
-func NoReplay(ctx context.Context) bool { s := FromContext(ctx); return s != nil && s.noReplay.Load() }
+func NoReplay(ctx context.Context) bool {
+	s := FromContext(ctx)
+	if s == nil || !s.noReplay.Load() {
+		return false
+	}
+	r := s.runtime
+	if r == nil {
+		r = Default()
+	}
+	if r == nil {
+		return false
+	}
+	return r.PlatformActive(ctx, s.platform())
+}
 func newID() string {
 	var b [16]byte
 	if _, e := rand.Read(b[:]); e != nil {
@@ -85,6 +102,10 @@ func New(c Config, store *Store, rdb *redis.Client) *Runtime {
 	r := &Runtime{Config: c, Store: store, Redis: rdb, samples: map[string][]sample{}, hits: map[string][]sample{}, evals: map[string]int64{}}
 	r.Leases = NewLeasePool(c, rdb)
 	r.Leases.DynamicCap = func(platform string) int { return r.policyThresholds(platform).TenantCap }
+	r.Leases.DynamicTiming = func(platform string) (time.Duration, time.Duration) {
+		t := r.policyThresholds(platform)
+		return time.Duration(t.IdleTTLSeconds) * time.Second, time.Duration(t.ReclaimIdleSeconds) * time.Second
+	}
 	return r
 }
 func SetDefault(r *Runtime) { defaultRuntime.Store(r) }
@@ -111,7 +132,7 @@ func (r *Runtime) Begin(h http.Header, body []byte, id int64, name, path string)
 			m["model"] = strings.Split(parts[len(parts)-1], ":")[0]
 		}
 	}
-	return &Scope{Tenant: t, ID: newID(), Path: path, Protocol: protocol, Model: text(m["model"]), View: ViewRequest(body), seen: map[string]bool{}, active: map[int64]int{}, checked: map[string]bool{}}
+	return &Scope{runtime: r, Tenant: t, ID: newID(), Path: path, Protocol: protocol, Model: text(m["model"]), View: ViewRequest(body), seen: map[string]bool{}, active: map[int64]int{}, checked: map[string]bool{}}
 }
 func contains(s, x string) bool {
 	for i := 0; i+len(x) <= len(s); i++ {
@@ -125,7 +146,7 @@ func (r *Runtime) record(ctx context.Context, s *Scope, a Account, signal Signal
 	now := time.Now()
 	e := Event{ID: newID(), OccurredAt: now, LogicalRequestID: s.ID, Platform: a.Platform, InboundProtocol: s.Protocol, RequestPath: s.Path, Model: s.Model, Tenant: s.Tenant, AccountID: a.ID, AccountName: a.Name, ProxyID: a.ProxyID, ProxyName: a.ProxyName, EgressMode: "direct", Stage: stage, SignalSource: a.Platform, Category: signal.Category, ProviderReason: signal.Reason, Severity: "medium", Decision: decision, ActionStatus: "applied", HTTPStatusUpstream: status, StopReason: signal.StopReason, Summary: truncate(Redact(signal.Reason+": "+signal.Explanation), 256), EvidenceStatus: "available", ParentEventID: parent, RuleIDs: []string{}, NoReplay: s.noReplay.Load(), EvidenceExpiresAt: now.Add(r.Config.EvidenceTTL)}
 	if e.Platform == "" {
-		e.Platform = s.Platform
+		e.Platform = s.platform()
 		if e.Platform == "" {
 			e.Platform = InferPlatform(s.Model, s.Protocol, s.Path)
 		}
@@ -159,15 +180,16 @@ func protocolPlatform(p string) string {
 	return "openai"
 }
 func (r *Runtime) Observe(ctx context.Context, a Account, status int, providerID string, signal Signal) {
-	if r == nil || !r.Config.Enabled {
+	if !r.PlatformActive(ctx, a.Platform) {
 		return
 	}
 	s := FromContext(ctx)
 	if s == nil {
-		s = &Scope{ID: newID(), Tenant: Tenant{Trust: "T3", Label: "unknown_subtenant"}, seen: map[string]bool{}, active: map[int64]int{}, checked: map[string]bool{}}
+		s = &Scope{runtime: r, ID: newID(), Tenant: Tenant{Trust: "T3", Label: "unknown_subtenant"}, seen: map[string]bool{}, active: map[int64]int{}, checked: map[string]bool{}}
 	}
 	s.noReplay.Store(true)
 	s.mu.Lock()
+	s.Platform = a.Platform
 	defer s.mu.Unlock()
 	key := fmt.Sprintf("%d:%s:%t", a.ID, signal.Category, signal.Terminal)
 	if s.seen[key] {

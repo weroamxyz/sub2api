@@ -309,16 +309,9 @@ func (s *OAuthService) RefreshAccountToken(ctx context.Context, account *Account
 		return nil, fmt.Errorf("no refresh token available")
 	}
 
-	var proxyURL string
-	if account.ProxyID != nil {
-		if s.proxyRepo == nil {
-			return nil, fmt.Errorf("configured proxy repository unavailable")
-		}
-		proxy, err := s.proxyRepo.GetByID(ctx, *account.ProxyID)
-		if err != nil || proxy == nil || proxy.Host == "" || proxy.Port < 1 {
-			return nil, fmt.Errorf("configured proxy unavailable: direct egress refused")
-		}
-		proxyURL = proxy.URL()
+	proxyURL, proxyErr := guardOAuthProxy(ctx, account, s.proxyRepo)
+	if proxyErr != nil {
+		return nil, proxyErr
 	}
 
 	return s.RefreshToken(ctx, refreshToken, proxyURL)

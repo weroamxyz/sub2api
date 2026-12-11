@@ -31,7 +31,7 @@ func ProvideGuardHTTPUpstream(cfg *config.Config, db *sql.DB, rdb *redis.Client,
 			return guard.Account{}, errors.New("upstream account missing")
 		}
 		out := guard.Account{ID: a.ID, Name: a.Name, Platform: a.Platform, ProxyID: a.ProxyID}
-		if a.ProxyID != nil {
+		if a.ProxyID != nil && rt.PlatformActive(ctx, a.Platform) {
 			if proxies == nil {
 				return out, errors.New("configured proxy repository unavailable")
 			}
@@ -102,24 +102,28 @@ func (u *guardUpstream) do(req *http.Request, proxyURL string, id int64, cap int
 			delete(req.Header, key)
 		}
 	}
-	if id > 0 {
+	active := id > 0 && u.guard.GlobalActive(req.Context())
+	if id > 0 && active {
 		var err error
 		account, err = u.guard.ResolveAccount(req.Context(), id)
 		if err != nil {
 			return nil, err
 		}
-		release, err = u.guard.BeforeHTTP(req.Context(), account, proxyURL)
-		if err != nil {
-			u.guard.LeaseBlocked(req.Context(), err, account)
-			status := 503
-			if errors.Is(err, guard.ErrBusy) {
-				status = 429
+		active = u.guard.PlatformActive(req.Context(), account.Platform)
+		if active {
+			release, err = u.guard.BeforeHTTP(req.Context(), account, proxyURL)
+			if err != nil {
+				u.guard.LeaseBlocked(req.Context(), err, account)
+				status := 503
+				if errors.Is(err, guard.ErrBusy) {
+					status = 429
+				}
+				var denied *guard.DeniedError
+				if errors.As(err, &denied) {
+					status = denied.Status
+				}
+				return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}, "Retry-After": []string{"3"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"guard_blocked","message":"gateway policy or lease unavailable"}}`)), Request: req}, nil
 			}
-			var denied *guard.DeniedError
-			if errors.As(err, &denied) {
-				status = denied.Status
-			}
-			return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}, "Retry-After": []string{"3"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"guard_blocked","message":"gateway policy or lease unavailable"}}`)), Request: req}, nil
 		}
 	}
 	var resp *http.Response
@@ -133,7 +137,7 @@ func (u *guardUpstream) do(req *http.Request, proxyURL string, id int64, cap int
 		release()
 		return resp, err
 	}
-	if resp == nil || resp.Body == nil {
+	if !active || resp == nil || resp.Body == nil {
 		release()
 		return resp, nil
 	}

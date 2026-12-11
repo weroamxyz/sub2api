@@ -21,6 +21,8 @@ type PolicyThresholds struct {
 	SimhashSimilarityPercent int    `json:"simhash_similarity_percent"`
 	TaintReplayMode          string `json:"taint_replay_mode"`
 	TenantCap                int    `json:"tenant_cap"`
+	IdleTTLSeconds           int    `json:"idle_ttl_seconds"`
+	ReclaimIdleSeconds       int    `json:"reclaim_idle_seconds"`
 }
 type PolicyRule struct {
 	RuleID         string   `json:"rule_id"`
@@ -36,11 +38,13 @@ type PolicyRule struct {
 	Description    string   `json:"description"`
 }
 type PlatformPolicy struct {
+	Enabled    bool             `json:"enabled"`
 	Preset     string           `json:"preset"`
 	Thresholds PolicyThresholds `json:"thresholds"`
 	Rules      []PolicyRule     `json:"rules"`
 }
 type Policy struct {
+	Enabled           bool                       `json:"enabled"`
 	Version           int                        `json:"version"`
 	UpdatedAt         time.Time                  `json:"updated_at"`
 	UpdatedBy         string                     `json:"updated_by"`
@@ -71,29 +75,29 @@ type policyCache struct {
 type policyState struct{ cache atomic.Pointer[policyCache] }
 
 func PresetPlatformPolicy(platform, preset string) *PlatformPolicy {
-	t := PolicyThresholds{3, 600, 1800, "block", 60, 30, 90, "block", 2}
+	t := PolicyThresholds{3, 600, 1800, "block", 60, 30, 90, "block", 2, 1800, 180}
 	mode := "block"
 	if preset == "lenient" {
-		t = PolicyThresholds{5, 600, 900, "observe", 100, 50, 92, "block", 2}
+		t = PolicyThresholds{5, 600, 900, "observe", 100, 50, 92, "block", 2, 1800, 180}
 		mode = "observe"
 	}
 	if preset == "strict" {
-		t = PolicyThresholds{2, 600, 3600, "block", 30, 15, 85, "block", 1}
+		t = PolicyThresholds{2, 600, 3600, "block", 30, 15, 85, "block", 1, 1800, 180}
 	}
 	if platform != "anthropic" {
-		t = PolicyThresholds{5, 600, 1800, "off", 120, 60, 92, "off", 2}
+		t = PolicyThresholds{5, 600, 1800, "off", 120, 60, 92, "off", 2, 1800, 180}
 		if preset == "lenient" {
-			t = PolicyThresholds{10, 600, 900, "off", 200, 100, 95, "off", 3}
+			t = PolicyThresholds{10, 600, 900, "off", 200, 100, 95, "off", 3, 1800, 180}
 		}
 		if preset == "strict" {
-			t = PolicyThresholds{3, 600, 3600, "observe", 80, 40, 90, "observe", 1}
+			t = PolicyThresholds{3, 600, 3600, "observe", 80, 40, 90, "observe", 1, 1800, 180}
 		}
-		return &PlatformPolicy{Preset: preset, Thresholds: t, Rules: []PolicyRule{}}
+		return &PlatformPolicy{Enabled: true, Preset: preset, Thresholds: t, Rules: []PolicyRule{}}
 	}
-	return &PlatformPolicy{Preset: preset, Thresholds: t, Rules: []PolicyRule{{RuleID: "hidden_reasoning_extraction_v1", Name: "Hidden reasoning extraction", Category: "reasoning_extraction", Mode: mode, Builtin: true, MatchType: "regex", Pattern: extraction.String(), ActionKeywords: []string{}, TargetKeywords: []string{}, MaxDistance: 60, Description: "Explicit requests for private reasoning traces"}}}
+	return &PlatformPolicy{Enabled: true, Preset: preset, Thresholds: t, Rules: []PolicyRule{{RuleID: "hidden_reasoning_extraction_v1", Name: "Hidden reasoning extraction", Category: "reasoning_extraction", Mode: mode, Builtin: true, MatchType: "regex", Pattern: extraction.String(), ActionKeywords: []string{}, TargetKeywords: []string{}, MaxDistance: 60, Description: "Explicit requests for private reasoning traces"}}}
 }
 func PresetPolicy(preset string) Policy {
-	p := Policy{Version: 1, UpdatedAt: time.Unix(0, 0).UTC(), UpdatedBy: "system", Platforms: map[string]*PlatformPolicy{}, BenignCorpusCount: len(benignCorpus)}
+	p := Policy{Enabled: true, Version: 1, UpdatedAt: time.Unix(0, 0).UTC(), UpdatedBy: "system", Platforms: map[string]*PlatformPolicy{}, BenignCorpusCount: len(benignCorpus)}
 	for _, platform := range Platforms {
 		p.Platforms[platform] = PresetPlatformPolicy(platform, preset)
 	}
@@ -110,6 +114,9 @@ func compilePolicy(p Policy) (*compiledPolicy, []string) {
 		if pp == nil {
 			errs = append(errs, "missing platform: "+platform)
 			continue
+		}
+		if !p.Enabled || !pp.Enabled {
+			continue // Emergency shutdown never depends on old rule compilation.
 		}
 		c, e := compilePlatform(pp)
 		for _, err := range e {
@@ -128,7 +135,7 @@ func compilePlatform(p *PlatformPolicy) (*compiledPolicy, []string) {
 		errors = append(errors, "invalid preset")
 	}
 	t := p.Thresholds
-	if t.DistillRefusalLimit < 1 || t.DistillRefusalLimit > 100 || t.DistillWindowSeconds < 60 || t.DistillWindowSeconds > 86400 || t.DenyTTLSeconds < 60 || t.DenyTTLSeconds > 604800 || t.TenantCap < 1 || t.TenantCap > 100 || t.SimhashBurstLimit < 1 || t.SimhashBurstLimit > 10000 || t.SimhashBurstRPM < 1 || t.SimhashBurstRPM > 10000 || t.SimhashSimilarityPercent < 1 || t.SimhashSimilarityPercent > 100 {
+	if t.IdleTTLSeconds < 60 || t.IdleTTLSeconds > 86400 || t.ReclaimIdleSeconds < 30 || t.ReclaimIdleSeconds > t.IdleTTLSeconds || t.DistillRefusalLimit < 1 || t.DistillRefusalLimit > 100 || t.DistillWindowSeconds < 60 || t.DistillWindowSeconds > 86400 || t.DenyTTLSeconds < 60 || t.DenyTTLSeconds > 604800 || t.TenantCap < 1 || t.TenantCap > 100 || t.SimhashBurstLimit < 1 || t.SimhashBurstLimit > 10000 || t.SimhashBurstRPM < 1 || t.SimhashBurstRPM > 10000 || t.SimhashSimilarityPercent < 1 || t.SimhashSimilarityPercent > 100 {
 		errors = append(errors, "threshold out of bounds")
 	}
 	validMode := func(s string) bool { return s == "off" || s == "observe" || s == "block" }
@@ -310,4 +317,65 @@ func (r *Runtime) policyThresholds(platforms ...string) PolicyThresholds {
 		return c.compiled.Policy.Platforms[platform].Thresholds
 	}
 	return PresetPlatformPolicy(platform, "balanced").Thresholds
+}
+
+// Defaults are applied only to absent fields, preserving explicit false/zero.
+func (p *Policy) UnmarshalJSON(b []byte) error {
+	type plain Policy
+	v := plain{Enabled: true}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*p = Policy(v)
+	return nil
+}
+func (p *PlatformPolicy) UnmarshalJSON(b []byte) error {
+	type plain PlatformPolicy
+	v := plain{Enabled: true, Thresholds: PolicyThresholds{IdleTTLSeconds: 1800, ReclaimIdleSeconds: 180}}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*p = PlatformPolicy(v)
+	return nil
+}
+func (p *PolicyThresholds) UnmarshalJSON(b []byte) error {
+	type plain PolicyThresholds
+	v := plain{IdleTTLSeconds: 1800, ReclaimIdleSeconds: 180}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*p = PolicyThresholds(v)
+	return nil
+}
+
+// On a policy-store failure preserve the last known switch state. On cold
+// startup assume protection enabled; Precheck reports dependency errors.
+func (r *Runtime) activePolicy(ctx context.Context) *compiledPolicy {
+	if r == nil || !r.Config.Enabled {
+		return nil
+	}
+	c, err := r.currentPolicy(ctx)
+	if err == nil {
+		return c
+	}
+	if cached := r.policy.cache.Load(); cached != nil {
+		return cached.compiled
+	}
+	c, _ = compilePolicy(PresetPolicy("balanced"))
+	return c
+}
+func (r *Runtime) GlobalActive(ctx context.Context) bool {
+	c := r.activePolicy(ctx)
+	return c != nil && c.Policy.Enabled
+}
+func (r *Runtime) PlatformActive(ctx context.Context, platform string) bool {
+	if !validPlatform(platform) {
+		return false
+	}
+	c := r.activePolicy(ctx)
+	if c == nil || !c.Policy.Enabled {
+		return false
+	}
+	pp := c.Policy.Platforms[platform]
+	return pp != nil && pp.Enabled
 }

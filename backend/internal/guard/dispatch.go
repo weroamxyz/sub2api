@@ -11,10 +11,14 @@ import (
 // Dispatch fences all account traffic, including callers which bypass the
 // normal account-concurrency service. The release function is idempotent.
 func (r *Runtime) Dispatch(ctx context.Context, a Account) (func(), error) {
-	if r == nil || !r.Config.Enabled || FromContext(ctx) == nil {
+	if !r.PlatformActive(ctx, a.Platform) || FromContext(ctx) == nil {
+		if s := FromContext(ctx); s != nil {
+			s.setPlatform(a.Platform)
+		}
 		return func() {}, nil
 	}
 	s := FromContext(ctx)
+	r.Evaluate(ctx, s, a.Platform)
 	if err := r.PrecheckForPlatform(ctx, a.Platform); err != nil {
 		return nil, err
 	}
@@ -47,7 +51,7 @@ func (r *Runtime) Dispatch(ctx context.Context, a Account) (func(), error) {
 	}, nil
 }
 func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
-	if r == nil || !r.Config.Enabled || FromContext(ctx) == nil || r.ResolveAccount == nil {
+	if !r.GlobalActive(ctx) || FromContext(ctx) == nil || r.ResolveAccount == nil {
 		return func() {}, true, nil
 	}
 	s := FromContext(ctx)
@@ -55,6 +59,11 @@ func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+	if !r.PlatformActive(ctx, a.Platform) {
+		s.setPlatform(a.Platform)
+		return func() {}, true, nil
+	}
+	r.Evaluate(ctx, s, a.Platform)
 	if err := r.PrecheckForPlatform(ctx, a.Platform); err != nil {
 		return nil, false, err
 	}
@@ -118,6 +127,12 @@ func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
 	}, true, nil
 }
 func (r *Runtime) BeforeHTTP(ctx context.Context, a Account, proxyURL string) (func(), error) {
+	if !r.PlatformActive(ctx, a.Platform) {
+		if s := FromContext(ctx); s != nil {
+			s.setPlatform(a.Platform)
+		}
+		return func() {}, nil
+	}
 	if err := ValidateProxy(a.ProxyID != nil, proxyURL); err != nil {
 		if s := FromContext(ctx); s != nil {
 			s.noReplay.Store(true)
@@ -155,10 +170,20 @@ func (r *Runtime) BeforeHTTP(ctx context.Context, a Account, proxyURL string) (f
 	}
 	return r.Dispatch(ctx, a)
 }
-func Busy(ctx context.Context) bool { s := FromContext(ctx); return s != nil && s.busy.Load() }
+func Busy(ctx context.Context) bool {
+	s := FromContext(ctx)
+	return s != nil && s.runtime.PlatformActive(ctx, s.platform()) && s.busy.Load()
+}
 func (r *Runtime) LeaseBlocked(ctx context.Context, err error, accounts ...Account) {
 	s := FromContext(ctx)
 	if s == nil {
+		return
+	}
+	platform := s.platform()
+	if len(accounts) > 0 {
+		platform = accounts[0].Platform
+	}
+	if !r.PlatformActive(ctx, platform) {
 		return
 	}
 	category := "guard_unavailable"

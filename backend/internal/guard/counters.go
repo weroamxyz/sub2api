@@ -9,6 +9,9 @@ import (
 )
 
 func (r *Runtime) Evaluate(ctx context.Context, s *Scope, platform string) {
+	if s == nil || !r.PlatformActive(ctx, platform) {
+		return
+	}
 	s.mu.Lock()
 	old := s.evaluatedPlatform
 	if old == platform {

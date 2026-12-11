@@ -545,7 +545,7 @@ func TestTerminalQuarantineStopsAccountWithoutBlamingTenant(t *testing.T) {
 	if len(events) != 1 || events[0].Tenant.Key != s.Tenant.Key || events[0].QuarantineID == "" {
 		t.Fatal("missing terminal evidence", events)
 	}
-	if _, err := r.BeforeHTTP(context.Background(), Account{ID: 8}, ""); err == nil {
+	if _, err := r.BeforeHTTP(context.Background(), Account{ID: 8, Platform: "antigravity"}, ""); err == nil {
 		t.Fatal("background path bypassed account quarantine")
 	}
 }

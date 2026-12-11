@@ -44,7 +44,7 @@ func (r *Runtime) Precheck(ctx context.Context) error {
 	return r.PrecheckForPlatform(ctx, platform)
 }
 func (r *Runtime) PrecheckForPlatform(ctx context.Context, platform string) error {
-	if r == nil || !r.Config.Enabled {
+	if !r.PlatformActive(ctx, platform) {
 		return nil
 	}
 	s := FromContext(ctx)
@@ -59,7 +59,7 @@ func (r *Runtime) PrecheckForPlatform(ctx context.Context, platform string) erro
 	if s.checked == nil {
 		s.checked = map[string]bool{}
 	}
-	s.Platform = platform
+	s.setPlatform(platform)
 	if s.checked[platform] {
 		return nil
 	}
@@ -152,12 +152,13 @@ func TaintReplay(v RequestView, lineage []string) bool {
 	return false
 }
 func (r *Runtime) burst(ctx context.Context, s *Scope) (int, int, int, error) {
+	platform := s.platform()
 	now := time.Now()
 	h := SimHash(s.View.LastText)
 	if r.Redis != nil {
-		key := "guard:simhash:" + s.Platform + ":" + s.Tenant.Key
+		key := "guard:simhash:" + platform + ":" + s.Tenant.Key
 		raw := fmt.Sprintf("%016x:%s", h, s.ID)
-		if _, err := hitScript.Run(ctx, r.Redis, []string{key}, now.Add(-time.Duration(r.policyThresholds(s.Platform).DistillWindowSeconds)*time.Second).UnixMilli(), now.UnixMilli(), raw, int64(r.policyThresholds(s.Platform).DistillWindowSeconds)*1000).Result(); err != nil {
+		if _, err := hitScript.Run(ctx, r.Redis, []string{key}, now.Add(-time.Duration(r.policyThresholds(platform).DistillWindowSeconds)*time.Second).UnixMilli(), now.UnixMilli(), raw, int64(r.policyThresholds(platform).DistillWindowSeconds)*1000).Result(); err != nil {
 			return 0, 0, 0, err
 		}
 		vals, err := r.Redis.ZRange(ctx, key, 0, -1).Result()
@@ -167,7 +168,7 @@ func (r *Runtime) burst(ctx context.Context, s *Scope) (int, int, int, error) {
 		near := 0
 		for _, v := range vals {
 			x, _ := strconv.ParseUint(strings.SplitN(v, ":", 2)[0], 16, 64)
-			if similarPercent(h, x, r.policyThresholds(s.Platform).SimhashSimilarityPercent) {
+			if similarPercent(h, x, r.policyThresholds(platform).SimhashSimilarityPercent) {
 				near++
 			}
 		}
@@ -179,19 +180,19 @@ func (r *Runtime) burst(ctx context.Context, s *Scope) (int, int, int, error) {
 	next := []sample{}
 	near := 1
 	rpm := 1
-	for _, x := range r.samples[s.Platform+":"+s.Tenant.Key] {
-		if x.At.After(now.Add(-time.Duration(r.policyThresholds(s.Platform).DistillWindowSeconds) * time.Second)) {
+	for _, x := range r.samples[platform+":"+s.Tenant.Key] {
+		if x.At.After(now.Add(-time.Duration(r.policyThresholds(platform).DistillWindowSeconds) * time.Second)) {
 			next = append(next, x)
 			if x.At.After(now.Add(-time.Minute)) {
 				rpm++
 			}
-			if similarPercent(h, x.Hash, r.policyThresholds(s.Platform).SimhashSimilarityPercent) {
+			if similarPercent(h, x.Hash, r.policyThresholds(platform).SimhashSimilarityPercent) {
 				near++
 			}
 		}
 	}
 	next = append(next, sample{At: now, Hash: h})
-	r.samples[s.Platform+":"+s.Tenant.Key] = next
+	r.samples[platform+":"+s.Tenant.Key] = next
 	return near, len(next), rpm, nil
 }
 
@@ -199,7 +200,7 @@ func (r *Runtime) denyBurst(ctx context.Context, s *Scope, near, total, rpm int)
 	s.noReplay.Store(true)
 	e, _ := r.record(ctx, s, Account{}, Signal{Category: "simhash_burst", Reason: "simhash_burst_v1"}, "ingress", "simhash_burst_v1", "throttle", 429, nil)
 	trigger := e.Evidence["trigger"].(map[string]any)
-	trigger["similarity"] = map[string]any{"near_template_count": near, "comparable_samples": total, "window_seconds": r.policyThresholds(s.Platform).DistillWindowSeconds, "rpm": rpm}
+	trigger["similarity"] = map[string]any{"near_template_count": near, "comparable_samples": total, "window_seconds": r.policyThresholds(s.platform()).DistillWindowSeconds, "rpm": rpm}
 	if err := r.Store.SaveEvent(ctx, e); err != nil {
 		return &DeniedError{"guard_unavailable", 503, 5}
 	}
@@ -219,7 +220,7 @@ func (r *Runtime) observeIngress(ctx context.Context, s *Scope, category, rule s
 
 func (r *Runtime) observeBurst(ctx context.Context, s *Scope, near, total, rpm int) error {
 	e, _ := r.record(ctx, s, Account{}, Signal{Category: "simhash_burst", Reason: "simhash_burst_v1"}, "ingress", "simhash_burst_v1", "observe", 200, nil)
-	e.Evidence["trigger"].(map[string]any)["similarity"] = map[string]any{"near_template_count": near, "comparable_samples": total, "window_seconds": r.policyThresholds(s.Platform).DistillWindowSeconds, "rpm": rpm}
+	e.Evidence["trigger"].(map[string]any)["similarity"] = map[string]any{"near_template_count": near, "comparable_samples": total, "window_seconds": r.policyThresholds(s.platform()).DistillWindowSeconds, "rpm": rpm}
 	if err := r.Store.SaveEvent(ctx, e); err != nil {
 		return &DeniedError{"guard_unavailable", 503, 5}
 	}

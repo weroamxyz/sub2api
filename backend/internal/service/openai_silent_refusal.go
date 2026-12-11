@@ -2,12 +2,13 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/Wei-Shaw/sub2api/internal/guard"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
@@ -68,7 +69,7 @@ func (d *openAIChatSilentRefusalDetector) ObservePayload(payload []byte) {
 	}
 
 	// Explicit policy refusals are semantic output, never an empty-response fault.
-	if len(guard.Decode(payload, 200)) > 0 {
+	if guard.Default().PlatformActive(context.Background(), "openai") && len(guard.Decode(payload, 200)) > 0 {
 		d.sawContent = true
 	}
 	eventType := strings.TrimSpace(gjson.GetBytes(payload, "type").String())

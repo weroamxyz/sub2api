@@ -36,12 +36,13 @@ type LeaseTicket struct {
 	Token     string
 }
 type LeasePool struct {
-	mu         sync.Mutex
-	leases     map[int64]*Lease
-	Redis      *redis.Client
-	DynamicCap func(string) int
-	Config     Config
-	Now        func() time.Time
+	mu            sync.Mutex
+	leases        map[int64]*Lease
+	Redis         *redis.Client
+	DynamicCap    func(string) int
+	DynamicTiming func(string) (time.Duration, time.Duration)
+	Config        Config
+	Now           func() time.Time
 }
 
 func NewLeasePool(c Config, r *redis.Client) *LeasePool {
@@ -105,6 +106,7 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 		}
 	}
 	now := p.Now()
+	idleTTL, reclaimIdle := p.timing(platform)
 	if p.Redis != nil {
 		ids := []int64{}
 		meta := map[string]any{}
@@ -114,7 +116,7 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 		}
 		b, _ := json.Marshal(ids)
 		m, _ := json.Marshal(meta)
-		out, err := acquireLease.Run(ctx, p.Redis, []string{leaseKey}, now.UnixMilli(), p.Config.IdleTTL.Milliseconds(), p.Config.ReclaimIdle.Milliseconds(), p.tenantCap(platform), t.Key, token, string(b), string(m), t.Label, t.Trust, platform).Text()
+		out, err := acquireLease.Run(ctx, p.Redis, []string{leaseKey}, now.UnixMilli(), idleTTL.Milliseconds(), reclaimIdle.Milliseconds(), p.tenantCap(platform), t.Key, token, string(b), string(m), t.Label, t.Trust, platform).Text()
 		if err != nil {
 			return LeaseTicket{}, ErrUnavailable
 		}
@@ -138,7 +140,7 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 	for _, l := range p.leases {
 		if l.TenantKey == t.Key && l.Platform == platform {
 			count += l.Inflight
-			if l.Inflight > 0 || now.Sub(l.LastActivityAt) < p.Config.IdleTTL {
+			if l.Inflight > 0 || now.Sub(l.LastActivityAt) < idleTTL {
 				pinned[l.Platform] = l.AccountID
 			}
 		}
@@ -166,11 +168,11 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 			if free == nil && newAccount == nil {
 				newAccount = a
 			}
-		} else if l.Inflight == 0 && now.Sub(l.LastActivityAt) >= p.Config.IdleTTL {
+		} else if l.Inflight == 0 && now.Sub(l.LastActivityAt) >= idleTTL {
 			if free == nil {
 				free = l
 			}
-		} else if l.Inflight == 0 && now.Sub(l.LastActivityAt) >= p.Config.ReclaimIdle {
+		} else if l.Inflight == 0 && now.Sub(l.LastActivityAt) >= reclaimIdle {
 			if victim == nil || l.LastActivityAt.Before(victim.LastActivityAt) {
 				victim = l
 			}
@@ -249,8 +251,9 @@ func (p *LeasePool) Snapshot(ctx context.Context) ([]Lease, error) {
 	}
 	active := out[:0]
 	for _, l := range out {
-		l.IdleExpiresAt = l.LastActivityAt.Add(p.Config.IdleTTL)
-		l.Reclaimable = l.Inflight == 0 && now.Sub(l.LastActivityAt) >= p.Config.ReclaimIdle
+		idleTTL, reclaimIdle := p.timing(l.Platform)
+		l.IdleExpiresAt = l.LastActivityAt.Add(idleTTL)
+		l.Reclaimable = l.Inflight == 0 && now.Sub(l.LastActivityAt) >= reclaimIdle
 		if l.Inflight > 0 || l.IdleExpiresAt.After(now) {
 			active = append(active, l)
 		}
@@ -299,4 +302,14 @@ func (p *LeasePool) tenantCap(platforms ...string) int {
 		return p.DynamicCap(platform)
 	}
 	return p.Config.TenantCap
+}
+
+func (p *LeasePool) timing(platform string) (time.Duration, time.Duration) {
+	if p.DynamicTiming != nil {
+		idle, reclaim := p.DynamicTiming(platform)
+		if idle > 0 && reclaim > 0 && reclaim <= idle {
+			return idle, reclaim
+		}
+	}
+	return p.Config.IdleTTL, p.Config.ReclaimIdle
 }

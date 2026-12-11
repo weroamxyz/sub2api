@@ -9,7 +9,7 @@ import (
 // CheckWSFrame inspects every response.create rather than treating a long-lived
 // upgraded connection as one evaluated request.
 func (r *Runtime) CheckWSFrame(ctx context.Context, body []byte) error {
-	if !r.Config.Enabled {
+	if !r.PlatformActive(ctx, "openai") {
 		return nil
 	}
 	scope := FromContext(ctx)
@@ -60,7 +60,7 @@ func (r *Runtime) CheckWSFrame(ctx context.Context, body []byte) error {
 // second request or increment the burst counter again.
 func (r *Runtime) CheckWSOutbound(ctx context.Context, body []byte) error {
 	s := FromContext(ctx)
-	if s == nil || !r.Config.Enabled {
+	if s == nil || !r.PlatformActive(ctx, "openai") {
 		return nil
 	}
 	if s.noReplay.Load() {
@@ -77,7 +77,7 @@ func (r *Runtime) CheckWSOutbound(ctx context.Context, body []byte) error {
 
 func (r *Runtime) MarkWSCompletion(ctx context.Context, body []byte) {
 	s := FromContext(ctx)
-	if s == nil {
+	if s == nil || !r.PlatformActive(ctx, "openai") {
 		return
 	}
 	var m map[string]any

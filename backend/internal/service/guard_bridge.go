@@ -21,7 +21,7 @@ func guardAccount(a *Account) guard.Account {
 }
 func guardTerminal(ctx context.Context, a *Account, status int, body []byte) bool {
 	r := guard.Default()
-	if r == nil || !r.Config.Enabled || a == nil {
+	if a == nil || !r.PlatformActive(ctx, a.Platform) {
 		return false
 	}
 	for _, signal := range guard.Decode(body, status) {
@@ -32,8 +32,8 @@ func guardTerminal(ctx context.Context, a *Account, status int, body []byte) boo
 	}
 	return false
 }
-func guardProxy(a *Account, url string) error {
-	if a == nil {
+func guardProxy(ctx context.Context, a *Account, url string) error {
+	if a == nil || !guard.Default().PlatformActive(ctx, a.Platform) {
 		return nil
 	}
 	if a.ProxyID != nil && (a.Proxy == nil || a.Proxy.Host == "" || a.Proxy.Port < 1) {
@@ -43,7 +43,7 @@ func guardProxy(a *Account, url string) error {
 }
 func guardWSObserve(ctx context.Context, id int64, body []byte) {
 	r := guard.Default()
-	if r == nil || r.ResolveAccount == nil {
+	if !r.PlatformActive(ctx, "openai") || r.ResolveAccount == nil {
 		return
 	}
 	r.MarkWSCompletion(ctx, body)
@@ -68,7 +68,7 @@ func guardWSObserve(ctx context.Context, id int64, body []byte) {
 func guardWSPrecheck(ctx context.Context, value any) error {
 	r := guard.Default()
 	scope := guard.FromContext(ctx)
-	if r == nil || scope == nil {
+	if !r.PlatformActive(ctx, "openai") || scope == nil {
 		return nil
 	}
 	b, err := json.Marshal(value)
@@ -112,6 +112,32 @@ func GuardPlatformResolver(groups GroupRepository, routes CompositeModelRouteRep
 			}
 			return "" // unknown aliases and multi-platform pools require account-level admission
 		}
+		if model == "" {
+			return ""
+		} // Do not guess a provider before ingress has read its model.
 		return guard.InferPlatform(model, protocol, path)
 	}
+}
+
+// Match the upstream proxy lookup when Guard is disabled, enforcing the extra
+// fail-closed check only for an active supported platform.
+func guardOAuthProxy(ctx context.Context, a *Account, repo ProxyRepository) (string, error) {
+	if a == nil || a.ProxyID == nil {
+		return "", nil
+	}
+	active := guard.Default().PlatformActive(ctx, a.Platform)
+	if repo == nil {
+		if active {
+			return "", fmt.Errorf("configured proxy repository unavailable")
+		}
+		return "", nil
+	}
+	proxy, err := repo.GetByID(ctx, *a.ProxyID)
+	if active && (err != nil || proxy == nil || proxy.Host == "" || proxy.Port < 1) {
+		return "", fmt.Errorf("configured proxy unavailable: direct egress refused")
+	}
+	if err == nil && proxy != nil {
+		return proxy.URL(), nil
+	}
+	return "", nil
 }

@@ -8,7 +8,7 @@
 
 | 配置 | 默认 | 用途 |
 | --- | --- | --- |
-| `GUARD_ENABLED` | `true` | 设置 `false` 停止策略拦截；内部头仍剥离，代理仍禁止静默直连 |
+| `GUARD_ENABLED` | `true` | 设置 `false` 旁路 Guard；内部头仍剥离，恢复原有出站行为 |
 | `GUARD_TRUSTED_API_KEY_IDS` | 空 | 逗号分隔的可信内部网关 APIKey ID；只有这些 Key 的内部租户头可成为 T1 |
 | `GUARD_HMAC_SECRET` | 服务 JWT Secret | 可使用独立、稳定的随机密钥；所有副本必须一致；轮换会改变租户键 |
 | `GUARD_IDLE_TTL_SECONDS` | `1800` | 滑动空闲租约 |
@@ -71,3 +71,12 @@ Claude frontier_llm / reasoning_extraction 上游拒绝按逻辑请求去重，1
 策略结构以 `platforms.anthropic/openai/antigravity` 分治。冻结、Taint、SimHash、拒绝计数和并发配额均按平台隔离。无法明确识别的 composite 请求延迟到真实账号选定后检查，HTTP 出站前仍执行准入检查。
 旧 ROAMGUARD_* 环境变量作为 fallback；新 GUARD_* 显式值优先。旧单策略载荷仅迁入 anthropic，其他两平台初始化独立默认策略。新 schema 为 sub2api.guard.policy_pack.v1 / sub2api.guard.tuning_bundle.v1。
 历史 253_roamguard.sql/254_roamguard_policies.sql 保持原文以兼容已部署 checksum；同内容中立命名迁移为幂等别名，不会重建或清空数据。Redis 改用 guard: 命名空间；在线升级前需排空旧进程的 in-flight，避免旧/新命名空间并行调度。
+
+
+## 热生效旁路与平台租约时长（2026-12-11）
+
+Policy.enabled 和各 platforms[p].enabled 缺省为 true。关闭全局或单个平台后，该范围内不进行 Guard 的正文预检、统计、冻结/Taint 检查、代理 Fail-Closed、租约/并发限额、响应嗅探和 NoReplay 阻断；非 anthropic/openai/antigravity 账号自动旁路。X-Sub2API-* 内部头始终剥离。Antigravity 仅在 Guard 开启时保持两条策略语句原文；关闭或未安装 Guard 时恢复 release 已有适配逻辑。
+
+紧急关闭状态允许保留旧规则和阈值，重新开启前必须通过正常校验。当前实例保存后立即生效，其他实例至多五秒轮询同步；存储临时失败维持最后已知开关状态，首次启动依赖失败仍由预检拒绝。关闭不会删除历史事件、冻结和租约；已经在途的受管请求完成时正常释放票据。关闭期间的请求遵循原调度行为，不新增 Guard 租约；重新开启前应排空关闭期间启动的长流，避免将这些未跟踪请求与新租约混用。
+
+各平台 thresholds.idle_ttl_seconds（60..86400，默认1800）与 reclaim_idle_seconds（30..idle_ttl_seconds，默认180）独立热生效。内存与 Redis Lua 使用同一平台时长，inflight>0 永不回收；最后一个请求 Release 时重新起算完整空闲保护期。runtime 返回 guard_enabled 和各平台有效 platform_enabled；租约列表的 idle_expires_at/reclaimable 使用所属平台的动态时长。

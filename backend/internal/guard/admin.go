@@ -173,11 +173,16 @@ func controlJSON(c Control) map[string]any {
 }
 func runtimeData(c *gin.Context) (gin.H, error) {
 	r := Default()
+	globalEnabled := r.GlobalActive(c.Request.Context())
 	leases, e := r.Leases.Snapshot(c.Request.Context())
 	if e != nil {
 		return nil, e
 	}
-	out := gin.H{"as_of": time.Now().UTC(), "lease_mode": "pressure_reclaim", "idle_ttl_seconds": int(r.Config.IdleTTL.Seconds()), "reclaim_idle_seconds": int(r.Config.ReclaimIdle.Seconds()), "leases": leases}
+	enabled := map[string]bool{}
+	for _, platform := range Platforms {
+		enabled[platform] = r.PlatformActive(c.Request.Context(), platform)
+	}
+	out := gin.H{"guard_enabled": globalEnabled, "platform_enabled": enabled, "as_of": time.Now().UTC(), "lease_mode": "pressure_reclaim", "idle_ttl_seconds": int(r.Config.IdleTTL.Seconds()), "reclaim_idle_seconds": int(r.Config.ReclaimIdle.Seconds()), "leases": leases}
 	for _, k := range []string{"deny", "taint", "quarantine"} {
 		cs, e := r.Store.Controls(c.Request.Context(), k)
 		if e != nil {

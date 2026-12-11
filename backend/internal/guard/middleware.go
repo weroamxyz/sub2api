@@ -15,11 +15,25 @@ import (
 // Non-generation endpoints and websocket handshakes have no JSON body to check.
 func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
 	r := Default()
-	if r == nil {
+	ctx := c.Request.Context()
+	if !r.GlobalActive(ctx) {
 		stripInternal(c.Request.Header)
 		return true
 	}
 	path := c.Request.URL.Path
+	// A group can identify a disabled/unsupported provider without buffering any
+	// body. Composite/unknown routes are deferred to actual-account admission.
+	if r.ResolvePlatform != nil {
+		var groupID *int64
+		if len(groups) > 0 {
+			groupID = groups[0]
+		}
+		p := r.ResolvePlatform(ctx, groupID, "", "", path)
+		if p != "" && !r.PlatformActive(ctx, p) {
+			stripInternal(c.Request.Header)
+			return true
+		}
+	}
 	if !strings.Contains(path, "messages") && !strings.Contains(path, "responses") && !strings.Contains(path, "chat/completions") && !strings.Contains(path, ":generateContent") && !strings.Contains(path, ":streamGenerateContent") {
 		stripInternal(c.Request.Header)
 		return true
@@ -42,10 +56,19 @@ func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
 	if len(groups) > 0 {
 		s.GroupID = groups[0]
 	}
+	platform := InferPlatform(s.Model, s.Protocol, s.Path)
+	if r.ResolvePlatform != nil {
+		platform = r.ResolvePlatform(ctx, s.GroupID, s.Model, s.Protocol, s.Path)
+	}
+	if platform != "" && !r.PlatformActive(ctx, platform) {
+		return true
+	}
 	c.Request = c.Request.WithContext(WithScope(c.Request.Context(), s))
 	c.Writer = &guardWriter{ResponseWriter: c.Writer, scope: s, ctx: c.Request.Context()}
 	if r.Config.Enabled && c.Request.Method == http.MethodPost {
-		r.Evaluate(c.Request.Context(), s, protocolPlatform(s.Protocol))
+		if platform != "" {
+			r.Evaluate(c.Request.Context(), s, platform)
+		}
 		if err := r.Precheck(c.Request.Context()); err != nil {
 			status := 503
 			retry := 5
@@ -81,7 +104,7 @@ type guardWriter struct {
 }
 
 func (w *guardWriter) WriteHeader(code int) {
-	if code >= 500 && w.scope.busy.Load() {
+	if code >= 500 && Busy(w.ctx) {
 		code = 429
 		if r := Default(); r != nil {
 			r.LeaseBlocked(w.ctx, ErrBusy)

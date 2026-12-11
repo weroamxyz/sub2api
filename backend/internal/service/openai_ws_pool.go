@@ -1130,7 +1130,7 @@ type openAIWSAcquireQueueWait struct {
 }
 
 func (p *openAIWSConnPool) Acquire(ctx context.Context, req openAIWSAcquireRequest) (*openAIWSConnLease, error) {
-	if err := guardProxy(req.Account, req.ProxyURL); err != nil {
+	if err := guardProxy(ctx, req.Account, req.ProxyURL); err != nil {
 		return nil, err
 	}
 	if p != nil {
@@ -2141,7 +2141,7 @@ func (p *openAIWSConnPool) UnpinConn(accountID int64, connID string) {
 }
 
 func (p *openAIWSConnPool) dialConn(ctx context.Context, req openAIWSAcquireRequest) (*openAIWSConn, error) {
-	if err := guardProxy(req.Account, req.ProxyURL); err != nil {
+	if err := guardProxy(ctx, req.Account, req.ProxyURL); err != nil {
 		return nil, err
 	}
 	if p == nil || p.clientDialer == nil {
