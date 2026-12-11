@@ -647,6 +647,19 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/roamguard',
+    name: 'AdminRoamGuard',
+    component: () => import('@/features/roamguard/RoamGuardView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'RoamGuard',
+      titleKey: 'admin.roamGuard.title',
+      descriptionKey: 'admin.roamGuard.description',
+      requiresRiskControl: true
+    }
+  },
+  {
     path: '/admin/usage',
     name: 'AdminUsage',
     component: () => import('@/views/admin/UsageView.vue'),

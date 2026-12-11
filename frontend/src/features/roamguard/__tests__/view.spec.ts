@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import en from '@/i18n/locales/en/admin/roamGuard'
+import RoamGuardView from '../RoamGuardView.vue'
+import { detail, evidence, overview, runtime } from './fixtures'
+const api = vi.hoisted(() => ({
+  getOverview: vi.fn(),
+  listRequests: vi.fn(),
+  getEvent: vi.fn(),
+  getEvidence: vi.fn(),
+  getRuntime: vi.fn(),
+  applyGovernanceAction: vi.fn(),
+}))
+vi.mock('../api', () => ({ roamGuardAPI: api }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+vi.mock('vue-chartjs', () => ({ Bar: { props: ['data', 'options'], template: '<div data-test="chart" />' } }))
+let wrapper: VueWrapper | undefined
+beforeEach(() => {
+  Object.values(api).forEach((mock) => mock.mockReset())
+  api.getOverview.mockResolvedValue(overview())
+  api.getRuntime.mockResolvedValue(runtime())
+  api.listRequests.mockResolvedValue({ items: [detail().event], page: 1, page_size: 20, total: 30, pages: 2 })
+  api.getEvent.mockResolvedValue(detail())
+  api.getEvidence.mockResolvedValue(evidence())
+})
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = undefined
+  vi.useRealTimers()
+  document.body.innerHTML = ''
+})
+async function render() {
+  wrapper = mount(RoamGuardView, {
+    attachTo: document.body,
+    global: {
+      plugins: [
+        createI18n({
+          legacy: false,
+          locale: 'en',
+          messages: { en: { nav: { securityAudit: 'Security audit' }, admin: en } },
+        }),
+      ],
+    },
+  })
+  await flushPromises()
+  return wrapper
+}
+describe('RoamGuard workspaces', () => {
+  it('navigates the workspace tabs with the keyboard', async () => {
+    const view = await render()
+    await view.get('#roamguard-tab-overview').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(view.get('#roamguard-tab-requests').attributes('aria-selected')).toBe('true')
+    expect(document.activeElement?.id).toBe('roamguard-tab-requests')
+    await view.get('#roamguard-tab-requests').trigger('keydown', { key: 'End' })
+    await flushPromises()
+    expect(view.get('#roamguard-tab-runtime').attributes('aria-selected')).toBe('true')
+  })
+  it('loads an overview and applies global time/platform filters to requests', async () => {
+    const view = await render()
+    expect(api.getOverview).toHaveBeenCalledWith(
+      expect.objectContaining({ granularity: '1h' }),
+      expect.any(AbortSignal)
+    )
+    expect(view.findAll('[data-test="overview-cards"] article')).toHaveLength(9)
+    await view.get('[aria-label="Time range"]').setValue('1h')
+    await flushPromises()
+    expect(api.getOverview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ granularity: '5m' }),
+      expect.any(AbortSignal)
+    )
+    await view.get('[aria-label="Platform"]').setValue('openai')
+    await flushPromises()
+    await view.get('#roamguard-tab-requests').trigger('click')
+    await flushPromises()
+    expect(api.listRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({ platform: 'openai', page: 1, page_size: 20 }),
+      expect.any(AbortSignal)
+    )
+    const next = view.findAll('button').find((button) => button.text() === 'Next')!
+    await next.trigger('click')
+    await flushPromises()
+    expect(api.listRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2 }),
+      expect.any(AbortSignal)
+    )
+    await view.get('[aria-label="Keyword"]').setValue('risk')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.listRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, keyword: 'risk' }),
+      expect.any(AbortSignal)
+    )
+  })
+  it('opens an overview tenant event only when selected', async () => {
+    const view = await render()
+    expect(api.getEvent).not.toHaveBeenCalled()
+    const tenant = view.findAll('button').find((button) => button.text() === 'user:101')!
+    await tenant.trigger('click')
+    await flushPromises()
+    expect(api.getEvent).toHaveBeenCalledWith('event-1', expect.any(AbortSignal))
+    expect(document.querySelector('[data-test="detail-drawer"]')).not.toBeNull()
+  })
+  it('polls only the visible runtime workspace and stops after unmount', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const view = await render()
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(api.getRuntime).not.toHaveBeenCalled()
+    await view.get('#roamguard-tab-runtime').trigger('click')
+    await flushPromises()
+    expect(api.getRuntime).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(15000)
+    await flushPromises()
+    expect(api.getRuntime).toHaveBeenCalledTimes(2)
+    view.unmount()
+    wrapper = undefined
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(api.getRuntime).toHaveBeenCalledTimes(2)
+  })
+  it('retries overview read errors and does not present a failed load as zeros', async () => {
+    api.getOverview.mockRejectedValueOnce(new Error('offline'))
+    const view = await render()
+    expect(view.get('[role="alert"]').text()).toContain('Unable to load')
+    expect(view.find('[data-test="overview-cards"]').exists()).toBe(false)
+    await view.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(view.find('[role="alert"]').exists()).toBe(false)
+    expect(view.find('[data-test="overview-cards"]').exists()).toBe(true)
+  })
+})
