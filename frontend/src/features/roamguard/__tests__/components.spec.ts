@@ -324,3 +324,12 @@ describe('Event drawer', () => {
     expect(wrapper.emitted('close')).toBeUndefined()
   })
 })
+
+it('offers a safe evidence sample shortcut to the policy sandbox', async () => {
+  const wrapper = render(TriggerDetailDrawer, { eventId: 'event-1' })
+  await flushPromises()
+  await clickText('Try this sample in the policy sandbox')
+  expect(wrapper.emitted('sandbox')).toEqual([
+    [evidence().snapshot!.request!.last_user_turn!.text_preview]
+  ])
+})

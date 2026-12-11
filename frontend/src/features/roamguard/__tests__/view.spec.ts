@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   getRuntime: vi.fn(),
   applyGovernanceAction: vi.fn(),
 }))
+vi.mock('../policyApi', () => ({ policyAPI: {getPolicy: vi.fn().mockRejectedValue(new Error('offline'))} }))
 vi.mock('../api', () => ({ roamGuardAPI: api }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('vue-chartjs', () => ({ Bar: { props: ['data', 'options'], template: '<div data-test="chart" />' } }))
@@ -47,6 +48,14 @@ async function render() {
   return wrapper
 }
 describe('RoamGuard workspaces', () => {
+  it('routes a drawer evidence sample to the policy sandbox', async () => {
+    const view = await render()
+    view.findComponent({name:'TriggerDetailDrawer'}).vm.$emit('sandbox','redacted sample')
+    await flushPromises()
+    expect(view.get('#roamguard-tab-policy').attributes('aria-selected')).toBe('true')
+    expect(view.findComponent({name:'PolicyCenterPanel'}).props('sample')).toBe('redacted sample')
+  })
+
   it('navigates the workspace tabs with the keyboard', async () => {
     const view = await render()
     await view.get('#roamguard-tab-overview').trigger('keydown', { key: 'ArrowRight' })
@@ -55,7 +64,7 @@ describe('RoamGuard workspaces', () => {
     expect(document.activeElement?.id).toBe('roamguard-tab-requests')
     await view.get('#roamguard-tab-requests').trigger('keydown', { key: 'End' })
     await flushPromises()
-    expect(view.get('#roamguard-tab-runtime').attributes('aria-selected')).toBe('true')
+    expect(view.get('#roamguard-tab-policy').attributes('aria-selected')).toBe('true')
   })
   it('loads an overview and applies global time/platform filters to requests', async () => {
     const view = await render()

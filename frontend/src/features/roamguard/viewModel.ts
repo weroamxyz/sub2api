@@ -36,7 +36,7 @@ export const CATEGORIES = [
   'guard_unavailable',
 ] as const
 export const STAGES = ['ingress', 'upstream', 'terminal', 'lease', 'egress'] as const
-export const DECISIONS = ['block_request', 'throttle', 'quarantine_tenant', 'quarantine_account'] as const
+export const DECISIONS = ['observe', 'block_request', 'throttle', 'quarantine_tenant', 'quarantine_account'] as const
 export const KPI_KEYS: (keyof KPIs)[] = [
   'evaluated_requests',
   'triggered_requests',
