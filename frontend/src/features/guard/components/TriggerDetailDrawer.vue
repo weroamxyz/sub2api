@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { roamGuardAPI } from '../api'
+import { guardAPI } from '../api'
 import { lockBodyScroll } from '../overlay'
 import type { ActionKind, ActionTarget, EventDetail, Evidence } from '../types'
 import { categoryClass, formatTime, resolveAction, safeJSON } from '../viewModel'
 import TenantBadge from './TenantBadge.vue'
 const props = defineProps<{ eventId: string | null; refreshToken?: number; suspended?: boolean }>()
-const emit = defineEmits<{ close: []; view: [id: string]; action: [target: ActionTarget]; sandbox: [sample: string] }>()
+const emit = defineEmits<{ close: []; view: [id: string]; action: [target: ActionTarget]; sandbox: [sample: string, platform: string] }>()
 const { t, te, locale } = useI18n()
 const detail = ref<EventDetail | null>(null)
 const evidence = ref<Evidence | null>(null)
@@ -70,7 +70,7 @@ const evidenceAvailable = computed(() => {
   return meta?.status === 'available' && (!meta.expires_at || Date.parse(meta.expires_at) > Date.now())
 })
 const label = (group: string, value: string) =>
-  te(`admin.roamGuard.${group}.${value}`) ? t(`admin.roamGuard.${group}.${value}`) : value
+  te(`admin.guard.${group}.${value}`) ? t(`admin.guard.${group}.${value}`) : value
 
 async function loadEvidence(signal = controller?.signal) {
   const id = props.eventId
@@ -78,10 +78,10 @@ async function loadEvidence(signal = controller?.signal) {
   evidenceLoading.value = true
   evidenceError.value = ''
   try {
-    const result = await roamGuardAPI.getEvidence(id, signal)
+    const result = await guardAPI.getEvidence(id, signal)
     if (!signal?.aborted && props.eventId === id) evidence.value = result
   } catch {
-    if (!signal?.aborted && props.eventId === id) evidenceError.value = t('admin.roamGuard.evidenceFailed')
+    if (!signal?.aborted && props.eventId === id) evidenceError.value = t('admin.guard.evidenceFailed')
   } finally {
     if (!signal?.aborted && props.eventId === id) evidenceLoading.value = false
   }
@@ -103,12 +103,12 @@ watch(
     actionLoading.value = false
     if (!id) return
     try {
-      const result = await roamGuardAPI.getEvent(id, current.signal)
+      const result = await guardAPI.getEvent(id, current.signal)
       if (current.signal.aborted) return
       detail.value = result
       if (evidenceAvailable.value) void loadEvidence(current.signal)
     } catch {
-      if (!current.signal.aborted) error.value = t('admin.roamGuard.detailFailed')
+      if (!current.signal.aborted) error.value = t('admin.guard.detailFailed')
     } finally {
       if (!current.signal.aborted) loading.value = false
     }
@@ -139,13 +139,13 @@ async function requestAction(kind: ActionKind, id: string) {
     signal = controller?.signal
   try {
     // Detail events do not carry mutation versions. Resolve the current runtime record.
-    const runtime = await roamGuardAPI.getRuntime(signal)
+    const runtime = await guardAPI.getRuntime(signal)
     if (signal?.aborted || eventId !== props.eventId) return
     const target = resolveAction(runtime, kind, id)
     if (target) emit('action', target)
-    else actionError.value = t('admin.roamGuard.actionInactive')
+    else actionError.value = t('admin.guard.actionInactive')
   } catch {
-    if (!signal?.aborted) actionError.value = t('admin.roamGuard.actionFailed')
+    if (!signal?.aborted) actionError.value = t('admin.guard.actionFailed')
   } finally {
     if (!signal?.aborted) actionLoading.value = false
   }
@@ -187,7 +187,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <Teleport to="body">
-    <Transition name="roamguard-drawer">
+    <Transition name="guard-drawer">
       <div
         v-if="eventId"
         class="fixed inset-0 z-[60] bg-black/40"
@@ -198,7 +198,7 @@ onBeforeUnmount(() => {
           ref="panel"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="roamguard-detail-title"
+          aria-labelledby="guard-detail-title"
           tabindex="-1"
           class="absolute inset-y-0 right-0 flex w-full max-w-3xl flex-col bg-white shadow-2xl outline-none dark:bg-dark-900 dark:text-gray-100"
           data-test="detail-drawer"
@@ -207,28 +207,28 @@ onBeforeUnmount(() => {
             class="flex shrink-0 items-center justify-between gap-3 border-b border-gray-200 px-6 py-5 dark:border-dark-700"
           >
             <div>
-              <h2 id="roamguard-detail-title" class="text-lg font-semibold">
-                {{ t('admin.roamGuard.detailTitle') }}
+              <h2 id="guard-detail-title" class="text-lg font-semibold">
+                {{ t('admin.guard.detailTitle') }}
               </h2>
               <p class="mt-1 break-all font-mono text-xs text-gray-500 dark:text-gray-400">{{ eventId }}</p>
             </div>
             <button
               type="button"
               class="btn btn-secondary btn-sm"
-              :aria-label="t('admin.roamGuard.close')"
+              :aria-label="t('admin.guard.close')"
               @click="emit('close')"
             >
-              {{ t('admin.roamGuard.close') }}
+              {{ t('admin.guard.close') }}
             </button>
           </header>
           <div class="flex-1 space-y-6 overflow-y-auto p-6">
-            <p v-if="loading" role="status">{{ t('admin.roamGuard.loading') }}</p>
+            <p v-if="loading" role="status">{{ t('admin.guard.loading') }}</p>
             <div v-if="error" role="alert" class="text-red-600 dark:text-red-300">
-              {{ error }} <button class="underline" @click="retry++">{{ t('admin.roamGuard.retry') }}</button>
+              {{ error }} <button class="underline" @click="retry++">{{ t('admin.guard.retry') }}</button>
             </div>
             <template v-if="detail && event">
               <section>
-                <h3 class="font-semibold">{{ t('admin.roamGuard.attribution') }}</h3>
+                <h3 class="font-semibold">{{ t('admin.guard.attribution') }}</h3>
                 <p class="my-3 flex items-center gap-2">
                   {{ event.tenant_label }} <TenantBadge :trust="event.tenant_trust" />
                 </p>
@@ -237,7 +237,7 @@ onBeforeUnmount(() => {
                 >
                   <div v-for="field in identityFields" :key="field">
                     <dt class="text-gray-500 dark:text-gray-400">
-                      {{ t(`admin.roamGuard.fields.${field}`) }}
+                      {{ t(`admin.guard.fields.${field}`) }}
                     </dt>
                     <dd class="mt-1 whitespace-pre-wrap break-all">
                       {{ event[field] == null ? '—' : String(event[field]) }}
@@ -246,14 +246,14 @@ onBeforeUnmount(() => {
                 </dl>
               </section>
               <section class="space-y-3">
-                <h3 class="font-semibold">{{ t('admin.roamGuard.whyTriggered') }}</h3>
+                <h3 class="font-semibold">{{ t('admin.guard.whyTriggered') }}</h3>
                 <span class="inline-block rounded px-2 py-1 text-xs" :class="categoryClass(event.category)">{{
                   label('categories', event.category)
                 }}</span>
                 <p class="whitespace-pre-wrap break-words text-sm">{{ event.summary }}</p>
                 <p v-if="detail.threshold" class="rounded-lg bg-amber-50 p-3 text-sm dark:bg-amber-950/30">
                   {{
-                    t('admin.roamGuard.threshold', {
+                    t('admin.guard.threshold', {
                       observed: detail.threshold.observed_count,
                       limit: detail.threshold.limit,
                       seconds: detail.threshold.window_seconds,
@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
                   }}
                 </p>
                 <p class="break-all text-xs">
-                  {{ t('admin.roamGuard.topRules') }}:
+                  {{ t('admin.guard.topRules') }}:
                   {{ (event.rule_ids || snapshot?.trigger?.rule_ids || []).join(', ') || '—' }}
                 </p>
                 <button
@@ -269,26 +269,26 @@ onBeforeUnmount(() => {
                   class="break-all text-sm text-primary-600 underline dark:text-primary-400"
                   @click="emit('view', parentID)"
                 >
-                  {{ t('admin.roamGuard.parentEvent') }}: {{ parentID }}
+                  {{ t('admin.guard.parentEvent') }}: {{ parentID }}
                 </button>
               </section>
               <section class="space-y-3">
-                <h3 class="font-semibold">{{ t('admin.roamGuard.evidence') }}</h3>
+                <h3 class="font-semibold">{{ t('admin.guard.evidence') }}</h3>
                 <p class="text-xs text-gray-500 dark:text-gray-400">
                   {{ evidence?.evidence_status || detail.evidence_meta.status }} ·
-                  {{ t('admin.roamGuard.expires') }}
+                  {{ t('admin.guard.expires') }}
                   {{ formatTime(evidence?.expires_at || detail.evidence_meta.expires_at, locale) }}
                 </p>
                 <p
                   v-if="!evidenceAvailable || !evidenceResponseAvailable"
                   class="text-sm text-amber-700 dark:text-amber-300"
                 >
-                  {{ t('admin.roamGuard.evidenceUnavailable') }}
+                  {{ t('admin.guard.evidenceUnavailable') }}
                 </p>
-                <p v-if="evidenceLoading" role="status">{{ t('admin.roamGuard.loading') }}</p>
+                <p v-if="evidenceLoading" role="status">{{ t('admin.guard.loading') }}</p>
                 <div v-if="evidenceError" role="alert" class="text-sm text-red-600 dark:text-red-300">
                   {{ evidenceError }}
-                  <button class="underline" @click="loadEvidence()">{{ t('admin.roamGuard.retry') }}</button>
+                  <button class="underline" @click="loadEvidence()">{{ t('admin.guard.retry') }}</button>
                 </div>
                 <template v-if="snapshot">
                   <p
@@ -296,7 +296,7 @@ onBeforeUnmount(() => {
                     class="rounded-lg bg-violet-50 p-3 text-sm dark:bg-violet-950/30"
                   >
                     {{
-                      t('admin.roamGuard.similarity', {
+                      t('admin.guard.similarity', {
                         count: snapshot.trigger.similarity.near_template_count,
                         samples: snapshot.trigger.similarity.comparable_samples,
                         seconds: snapshot.trigger.similarity.window_seconds,
@@ -305,14 +305,14 @@ onBeforeUnmount(() => {
                     }}
                   </p>
                   <p v-if="snapshot.trigger" class="break-all text-xs">
-                    {{ snapshot.trigger.reason_code }} · {{ t('admin.roamGuard.matchedLineage') }}:
+                    {{ snapshot.trigger.reason_code }} · {{ t('admin.guard.matchedLineage') }}:
                     {{
                       snapshot.trigger.taint?.matched_lineage
-                        ? t('admin.roamGuard.yes')
-                        : t('admin.roamGuard.no')
+                        ? t('admin.guard.yes')
+                        : t('admin.guard.no')
                     }}
                   </p>
-                  <h4 class="text-sm font-medium">{{ t('admin.roamGuard.matchedSpans') }}</h4>
+                  <h4 class="text-sm font-medium">{{ t('admin.guard.matchedSpans') }}</h4>
                   <ul class="space-y-2">
                     <li
                       v-for="(span, index) in snapshot.request?.matched_spans || []"
@@ -325,8 +325,8 @@ onBeforeUnmount(() => {
                       }}</pre>
                     </li>
                   </ul>
-                  <button v-if="snapshot.request?.last_user_turn?.text_preview" class="btn btn-secondary btn-sm" @click="emit('sandbox', snapshot.request.last_user_turn.text_preview)">{{ t('admin.roamGuard.policy.sendToSandbox') }}</button>
-                  <h4 class="text-sm font-medium">{{ t('admin.roamGuard.lastInput') }}</h4>
+                  <button v-if="snapshot.request?.last_user_turn?.text_preview" class="btn btn-secondary btn-sm" @click="emit('sandbox', snapshot.request.last_user_turn.text_preview, event.platform)">{{ t('admin.guard.policy.sendToSandbox') }}</button>
+                  <h4 class="text-sm font-medium">{{ t('admin.guard.lastInput') }}</h4>
                   <pre
                     class="rounded-xl bg-gray-50 p-4 text-sm dark:bg-dark-800"
                     style="white-space: pre-wrap; overflow-wrap: anywhere"
@@ -336,31 +336,31 @@ onBeforeUnmount(() => {
                     v-if="snapshot.request?.last_user_turn?.truncated"
                     class="text-xs text-amber-700 dark:text-amber-300"
                   >
-                    {{ t('admin.roamGuard.truncated') }}
+                    {{ t('admin.guard.truncated') }}
                   </p>
-                  <h4 class="text-sm font-medium">{{ t('admin.roamGuard.context') }}</h4>
+                  <h4 class="text-sm font-medium">{{ t('admin.guard.context') }}</h4>
                   <pre
                     class="whitespace-pre-wrap break-all rounded-xl bg-gray-50 p-4 text-xs dark:bg-dark-800"
                     >{{ safeJSON(snapshot.request?.context) }}</pre
                   >
-                  <h4 class="text-sm font-medium">{{ t('admin.roamGuard.refusal') }}</h4>
+                  <h4 class="text-sm font-medium">{{ t('admin.guard.refusal') }}</h4>
                   <pre
                     class="whitespace-pre-wrap break-words rounded-xl bg-red-50 p-4 text-sm dark:bg-red-950/30"
                     >{{ snapshot.upstream?.refusal_preview || '—' }}</pre
                   >
-                  <h4 class="text-sm font-medium">{{ t('admin.roamGuard.stopDetails') }}</h4>
+                  <h4 class="text-sm font-medium">{{ t('admin.guard.stopDetails') }}</h4>
                   <pre
                     class="whitespace-pre-wrap break-all rounded-xl bg-gray-50 p-4 text-xs dark:bg-dark-800"
                     data-test="stop-details"
                     >{{ safeJSON(snapshot.upstream) }}</pre
                   >
                   <p class="break-all text-xs text-gray-500 dark:text-gray-400">
-                    {{ t('admin.roamGuard.capture') }}: {{ safeJSON(snapshot.capture) }}
+                    {{ t('admin.guard.capture') }}: {{ safeJSON(snapshot.capture) }}
                   </p>
                 </template>
               </section>
               <section>
-                <h3 class="mb-3 font-semibold">{{ t('admin.roamGuard.timeline') }}</h3>
+                <h3 class="mb-3 font-semibold">{{ t('admin.guard.timeline') }}</h3>
                 <ol class="space-y-3 border-l-2 border-primary-200 pl-4 dark:border-primary-900">
                   <li v-for="item in detail.timeline" :key="item.event_id" class="text-xs">
                     <button
@@ -377,11 +377,11 @@ onBeforeUnmount(() => {
                   </li>
                 </ol>
                 <p v-if="!detail.timeline.length" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('admin.roamGuard.empty') }}
+                  {{ t('admin.guard.empty') }}
                 </p>
               </section>
               <section class="border-t border-gray-200 pt-5 dark:border-dark-700">
-                <h3 class="mb-3 font-semibold">{{ t('admin.roamGuard.governance') }}</h3>
+                <h3 class="mb-3 font-semibold">{{ t('admin.guard.governance') }}</h3>
                 <p v-if="actionError" role="alert" class="mb-3 text-sm text-red-600 dark:text-red-300">
                   {{ actionError }}
                 </p>
@@ -392,28 +392,28 @@ onBeforeUnmount(() => {
                     :disabled="actionLoading"
                     @click="requestAction('deny', event.deny_id)"
                   >
-                    {{ t('admin.roamGuard.actions.deny') }}</button
+                    {{ t('admin.guard.actions.deny') }}</button
                   ><button
                     v-if="event.taint_id"
                     class="btn btn-secondary btn-sm"
                     :disabled="actionLoading"
                     @click="requestAction('taint', event.taint_id)"
                   >
-                    {{ t('admin.roamGuard.actions.taint') }}</button
+                    {{ t('admin.guard.actions.taint') }}</button
                   ><button
                     v-if="event.quarantine_id"
                     class="btn btn-secondary btn-sm"
                     :disabled="actionLoading"
                     @click="requestAction('quarantine', event.quarantine_id)"
                   >
-                    {{ t('admin.roamGuard.actions.quarantine') }}
+                    {{ t('admin.guard.actions.quarantine') }}
                   </button>
                 </div>
                 <p
                   v-if="!event.deny_id && !event.taint_id && !event.quarantine_id"
                   class="text-xs text-gray-500 dark:text-gray-400"
                 >
-                  {{ t('admin.roamGuard.noActions') }}
+                  {{ t('admin.guard.noActions') }}
                 </p>
               </section>
             </template>
@@ -424,27 +424,27 @@ onBeforeUnmount(() => {
   </Teleport>
 </template>
 <style scoped>
-.roamguard-drawer-enter-active,
-.roamguard-drawer-leave-active {
+.guard-drawer-enter-active,
+.guard-drawer-leave-active {
   transition: opacity 0.18s ease;
 }
-.roamguard-drawer-enter-active section,
-.roamguard-drawer-leave-active section {
+.guard-drawer-enter-active section,
+.guard-drawer-leave-active section {
   transition: transform 0.18s ease;
 }
-.roamguard-drawer-enter-from,
-.roamguard-drawer-leave-to {
+.guard-drawer-enter-from,
+.guard-drawer-leave-to {
   opacity: 0;
 }
-.roamguard-drawer-enter-from section,
-.roamguard-drawer-leave-to section {
+.guard-drawer-enter-from section,
+.guard-drawer-leave-to section {
   transform: translateX(100%);
 }
 @media (prefers-reduced-motion: reduce) {
-  .roamguard-drawer-enter-active,
-  .roamguard-drawer-leave-active,
-  .roamguard-drawer-enter-active section,
-  .roamguard-drawer-leave-active section {
+  .guard-drawer-enter-active,
+  .guard-drawer-leave-active,
+  .guard-drawer-enter-active section,
+  .guard-drawer-leave-active section {
     transition: none;
   }
 }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import en from '@/i18n/locales/en/admin/roamGuard'
+import en from '@/i18n/locales/en/admin/guard'
 import OverviewCards from '../components/OverviewCards.vue'
 import TriggerFilters from '../components/TriggerFilters.vue'
 import TriggerTable from '../components/TriggerTable.vue'
@@ -16,7 +16,7 @@ const api = vi.hoisted(() => ({
   getRuntime: vi.fn(),
   applyGovernanceAction: vi.fn(),
 }))
-vi.mock('../api', () => ({ roamGuardAPI: api }))
+vi.mock('../api', () => ({ guardAPI: api }))
 const wrappers: VueWrapper[] = []
 function render(component: Parameters<typeof mount>[0], props: Record<string, unknown>) {
   const wrapper = mount(component, {
@@ -330,6 +330,6 @@ it('offers a safe evidence sample shortcut to the policy sandbox', async () => {
   await flushPromises()
   await clickText('Try this sample in the policy sandbox')
   expect(wrapper.emitted('sandbox')).toEqual([
-    [evidence().snapshot!.request!.last_user_turn!.text_preview]
+    [evidence().snapshot!.request!.last_user_turn!.text_preview, 'anthropic']
   ])
 })

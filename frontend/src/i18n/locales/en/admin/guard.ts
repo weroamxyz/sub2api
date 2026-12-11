@@ -1,6 +1,6 @@
 export default {
-  roamGuard: {
-    title: 'RoamGuard',
+  guard: {
+    title: 'Account & Pool Guard',
     description: 'Risk signals, tenant affinity and runtime governance',
     trend: 'Trigger trends by category',
     trendHint: 'Counts by risk category; a request may match multiple categories.',
@@ -32,7 +32,7 @@ export default {
     actionInactive: 'This restriction is no longer active. Refresh to see the latest state.',
     actionSucceeded: 'Action completed. Runtime state refreshed.',
     releasedUnschedulable: 'Quarantine released; the account remains unschedulable for another reason.',
-    loadFailed: 'Unable to load RoamGuard data. Please retry.',
+    loadFailed: 'Unable to load Guard data. Please retry.',
     invalidID: 'API key and account IDs must be positive integers.',
     detailFailed: 'Unable to load event details.',
     evidenceFailed: 'Unable to load evidence.',
@@ -68,8 +68,20 @@ export default {
       runtime: 'Live leases and governance',
     },
     policy: {
+      agent_lenientHint: "10 refusals / 10 min, freeze 15 min, concurrency 3; local text, burst and replay detection off.",
+      agent_balancedHint: "5 refusals / 10 min, freeze 30 min, concurrency 2; local text, burst and replay detection off.",
+      agent_strictHint: "3 refusals / 10 min, freeze 60 min, concurrency 1; burst and replay observe only.",
+
+      platformConfiguration: "Platform configuration",
+      anthropic: "Claude (Anthropic)",
+      openai: "Codex (OpenAI)",
+      antigravity: "Antigravity (Google)",
+      independent: "Presets, thresholds, rules and runtime freezes are independent for each platform. Changes to one platform do not affect the other two.",
+      agentHint: "Local text and burst blocking are off by default to avoid disrupting agent tool loops. Sticky leases, refusal no-replay and terminal account isolation remain enabled.",
+      exportAll: "Export all platforms (otherwise selected platform only)",
+
       presets: 'Choose a protection preset',
-      scope: 'Policies apply globally; page time and platform filters do not apply',
+      scope: 'Configure each platform separately below; page time and platform filters do not apply',
       version: 'Version {version}',
       lenient: 'Lenient',
       balanced: 'Balanced',
@@ -127,7 +139,7 @@ export default {
       conflict: 'Policy version changed. Reload and review before saving.',
       saveFailed: 'Save failed; review validation results',
       importHint:
-        'Accepts roamguard.policy_pack.v1 or an object with rules / thresholds. Imports merge into the draft; built-in rules cannot be replaced.',
+        'Accepts sub2api.guard.policy_pack.v1 or an object with rules / thresholds. Imports merge into the draft; built-in rules cannot be replaced.',
       file: 'Choose JSON file (up to 2MB)',
       json: 'Rule pack JSON',
       forceObserve:

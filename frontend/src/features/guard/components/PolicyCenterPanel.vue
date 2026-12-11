@@ -2,8 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { policyAPI } from '../policyApi'
-import { applyPreset, cloneDraft, importPolicyPack } from '../policyModel'
+import { applyPreset, cloneDraft, importPolicyPack, GUARD_PLATFORMS } from '../policyModel'
 import type {
+  GuardPlatform,
   PolicyDocument,
   PolicyDraft,
   PolicyRule,
@@ -12,14 +13,21 @@ import type {
 } from '../policyTypes'
 import { lockBodyScroll } from '../overlay'
 import { CATEGORIES } from '../viewModel'
-const props = defineProps<{ sample?: string; refreshToken?: number }>()
+const props = defineProps<{ sample?: string; samplePlatform?: GuardPlatform; refreshToken?: number }>()
 const { t } = useI18n()
 const tr = (key: string, args: Record<string, string | number> = {}) =>
-  t(`admin.roamGuard.policy.${key}`, args)
+  t(`admin.guard.policy.${key}`, args)
 const document = ref<PolicyDocument>()
-const draft = ref<PolicyDraft>()
+const selected = ref<GuardPlatform>(props.samplePlatform || 'anthropic')
+const fullDraft = ref<PolicyDraft>()
+const draft = computed({get: () => fullDraft.value?.platforms[selected.value], set: value => {if (value && fullDraft.value) fullDraft.value.platforms[selected.value] = value}})
+const platformSamples = ref<Record<GuardPlatform, string>>({anthropic:'', openai:'', antigravity:''})
+const exportAll = ref(false)
 const validation = ref<PolicyValidationResult>()
-const samples = ref(props.sample || '')
+const samples = computed({get:()=>platformSamples.value[selected.value], set:value=>{platformSamples.value[selected.value]=value}})
+platformSamples.value[selected.value] = props.sample || ''
+
+watch(selected, () => { validation.value = undefined; editor.value = undefined })
 const reason = ref(''),
   error = ref(''),
   message = ref(''),
@@ -97,13 +105,14 @@ const canSave = computed(
     reason.value.trim().length <= 1000
 )
 watch(
-  () => props.sample,
-  (value) => {
+  () => [props.sample, props.samplePlatform] as const,
+  ([value, platform]) => {
+    if (platform) selected.value = platform
     if (value) samples.value = value
   }
 )
 watch(
-  draft,
+  fullDraft,
   () => {
     validation.value = undefined
     message.value = ''
@@ -119,7 +128,7 @@ async function load() {
   try {
     const data = await policyAPI.getPolicy()
     document.value = data
-    draft.value = cloneDraft(data)
+    fullDraft.value = cloneDraft(data)
     conflict.value = false
     imported.value = false
     reason.value = ''
@@ -137,7 +146,7 @@ watch(
 )
 void load()
 function preset(value: (typeof presets)[number]) {
-  if (draft.value) draft.value = applyPreset(draft.value, value)
+  if (draft.value) draft.value = applyPreset(draft.value, value, selected.value)
 }
 function custom() {
   if (draft.value) draft.value.preset = 'custom'
@@ -148,7 +157,8 @@ async function validate() {
   error.value = ''
   try {
     validation.value = await policyAPI.validate({
-      ...cloneDraft(draft.value),
+      platform: selected.value,
+      ...cloneDraft(fullDraft.value!),
       test_samples: samples.value
         .split('\n')
         .map((s) => s.trim())
@@ -166,13 +176,13 @@ async function save() {
   error.value = ''
   try {
     const data = await policyAPI.save({
-      ...cloneDraft(draft.value),
+      ...cloneDraft(fullDraft.value!),
       expected_version: document.value.version,
       reason: reason.value.trim(),
       force_observe_on_import: imported.value && forceObserve.value
     })
     document.value = data
-    draft.value = cloneDraft(data)
+    fullDraft.value = cloneDraft(data)
     reason.value = ''
     imported.value = false
     message.value = tr('saved')
@@ -198,7 +208,7 @@ function openImport() {
 function importPack() {
   if (!draft.value) return
   try {
-    draft.value = importPolicyPack(importText.value, draft.value, forceObserve.value)
+    fullDraft.value = importPolicyPack(importText.value, fullDraft.value!, forceObserve.value, selected.value)
     imported.value = true
     importOpen.value = false
     error.value = ''
@@ -225,7 +235,7 @@ async function exportSamples() {
   busy.value = true
   error.value = ''
   try {
-    bundle.value = await policyAPI.exportSamples()
+    bundle.value = await policyAPI.exportSamples(14, 100, exportAll.value ? '' : selected.value)
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(bundle.value, null, 2)], {
         type: 'application/json'
@@ -233,7 +243,7 @@ async function exportSamples() {
     )
     const a = window.document.createElement('a')
     a.href = url
-    a.download = 'roamguard-tuning-bundle.json'
+    a.download = 'guard-tuning-bundle.json'
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   } catch {
@@ -326,11 +336,16 @@ function remove(rule: PolicyRule) {
     >
       {{ message }}
     </p>
-    <p v-if="busy" role="status">{{ t('admin.roamGuard.loading') }}</p>
+    <p v-if="busy" role="status">{{ t('admin.guard.loading') }}</p>
     <button v-if="!draft || conflict" class="btn btn-secondary" :disabled="busy" @click="load">
       {{ tr('reload') }}
     </button>
     <template v-if="draft && document">
+      <section class="card p-5 space-y-3">
+        <div class="flex flex-wrap gap-2" role="group" :aria-label="tr('platformConfiguration')"><button v-for="platform in GUARD_PLATFORMS" :key="platform" class="btn" :class="selected === platform ? 'btn-primary' : 'btn-secondary'" :aria-pressed="selected === platform" :disabled="busy || !!editor || importOpen" :data-test="`platform-${platform}`" @click="selected = platform">{{ tr(platform) }}</button></div>
+        <p class="text-sm">{{ tr('independent') }}</p>
+        <p v-if="selected !== 'anthropic'" class="rounded-lg bg-blue-50 p-3 text-sm dark:bg-blue-950/30">{{ tr('agentHint') }}</p>
+      </section>
       <fieldset :disabled="busy || conflict" class="space-y-5">
         <section class="card p-5">
           <h2 class="text-lg font-semibold">{{ tr('presets') }}</h2>
@@ -353,7 +368,7 @@ function remove(rule: PolicyRule) {
               @click="preset(item)"
             >
               <strong class="block">{{ tr(item) }}</strong
-              ><span class="mt-2 block text-sm">{{ tr(`${item}Hint`) }}</span>
+              ><span class="mt-2 block text-sm">{{ tr(`${selected === 'anthropic' ? '' : 'agent_'}${item}Hint`) }}</span>
             </button>
           </div>
           <p class="mt-3 text-sm">{{ tr('currentPreset') }}: {{ tr(draft.preset) }}</p>
@@ -392,7 +407,7 @@ function remove(rule: PolicyRule) {
                   class="input mt-1 w-full"
                   @change="custom"
                 >
-                  <option v-for="mode in ['observe', 'block']" :key="mode" :value="mode">
+                  <option v-for="mode in modes" :key="mode" :value="mode">
                     {{ tr(mode) }}
                   </option>
                 </select></label
@@ -402,6 +417,7 @@ function remove(rule: PolicyRule) {
         </section>
         <section class="card space-y-3 p-5">
           <h2 class="text-lg font-semibold">{{ tr('aiLoop') }}</h2>
+          <label class="flex items-center gap-2 text-sm"><input v-model="exportAll" type="checkbox" />{{ tr('exportAll') }}</label>
           <p class="text-sm text-gray-500 dark:text-gray-400">
             {{ tr('aiHint') }}
           </p>
@@ -440,7 +456,7 @@ function remove(rule: PolicyRule) {
                   tr(rule.builtin ? 'builtin' : 'custom')
                 }}</span>
                 <p class="mt-1 break-all text-xs text-gray-500 dark:text-gray-400">
-                  {{ rule.rule_id }} · {{ t(`admin.roamGuard.categories.${rule.category}`) }} ·
+                  {{ rule.rule_id }} · {{ t(`admin.guard.categories.${rule.category}`) }} ·
                   {{ rule.description }}
                 </p>
               </div>
@@ -504,7 +520,7 @@ function remove(rule: PolicyRule) {
               :key="i"
               class="rounded bg-red-50 p-3 text-red-700 dark:bg-red-950/30 dark:text-red-300"
             >
-              {{ item.rule_name }} ({{ item.mode }}) — {{ item.sample }}
+              {{ item.platform }} · {{ item.rule_name }} ({{ item.mode }}) — {{ item.sample }}
             </p>
             <p>
               {{
@@ -597,7 +613,7 @@ function remove(rule: PolicyRule) {
           <button class="btn btn-primary" @click="importPack">
             {{ tr('applyImport') }}</button
           ><button class="btn btn-secondary" @click="importOpen = false">
-            {{ t('admin.roamGuard.cancel') }}
+            {{ t('admin.guard.cancel') }}
           </button>
         </div>
       </section>
@@ -630,7 +646,7 @@ function remove(rule: PolicyRule) {
           >{{ tr('category')
           }}<select v-model="editor.category" class="input mt-1 w-full">
             <option v-for="category in CATEGORIES" :key="category" :value="category">
-              {{ t(`admin.roamGuard.categories.${category}`) }}
+              {{ t(`admin.guard.categories.${category}`) }}
             </option>
           </select></label
         >
@@ -688,7 +704,7 @@ function remove(rule: PolicyRule) {
           <button class="btn btn-primary" type="submit">
             {{ tr('applyRule') }}</button
           ><button class="btn btn-secondary" type="button" @click="editor = undefined">
-            {{ t('admin.roamGuard.cancel') }}
+            {{ t('admin.guard.cancel') }}
           </button>
         </div>
       </form>

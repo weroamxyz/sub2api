@@ -29,7 +29,7 @@ onMounted(() => {
 onBeforeUnmount(() => observer?.disconnect())
 const data = computed(() => ({
   labels: props.buckets.map((bucket) => formatTime(bucket.bucket_start, locale.value)),
-  datasets: trendDatasets(props.buckets, (category) => t(`admin.roamGuard.categories.${category}`)),
+  datasets: trendDatasets(props.buckets, (category) => t(`admin.guard.categories.${category}`)),
 }))
 const options = computed<ChartOptions<'bar'>>(() => {
   const text = dark.value ? '#d1d5db' : '#4b5563'
@@ -48,13 +48,13 @@ const options = computed<ChartOptions<'bar'>>(() => {
 </script>
 <template>
   <section class="card p-5">
-    <h2 class="font-semibold text-gray-950 dark:text-white">{{ t('admin.roamGuard.trend') }}</h2>
-    <p class="mb-4 mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.roamGuard.trendHint') }}</p>
+    <h2 class="font-semibold text-gray-950 dark:text-white">{{ t('admin.guard.trend') }}</h2>
+    <p class="mb-4 mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.guard.trendHint') }}</p>
     <div v-if="buckets.length" class="h-80">
-      <Bar :data="data" :options="options" :aria-label="t('admin.roamGuard.trend')" role="img" />
+      <Bar :data="data" :options="options" :aria-label="t('admin.guard.trend')" role="img" />
     </div>
     <p v-else class="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
-      {{ t('admin.roamGuard.empty') }}
+      {{ t('admin.guard.empty') }}
     </p>
   </section>
 </template>

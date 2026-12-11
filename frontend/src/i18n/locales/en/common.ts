@@ -213,7 +213,7 @@ export default {
     securityAudit: 'Security Audit',
     contentModeration: 'Content Moderation',
     promptAudit: 'Prompt Audit',
-    roamGuard: 'RoamGuard',
+    guard: 'Account Guard',
     auditLogs: 'Audit Logs',
   },
 

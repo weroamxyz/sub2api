@@ -12,7 +12,7 @@ import type {
   ActionResult,
 } from './types'
 
-const basePath = '/admin/roamguard'
+const basePath = '/admin/guard'
 // apiClient already unwraps response.Success / response.Paginated once.
 export async function getOverview(params: OverviewQuery, signal?: AbortSignal): Promise<Overview> {
   return (await apiClient.get<Overview>(`${basePath}/overview`, { params, signal })).data
@@ -44,7 +44,7 @@ export async function applyGovernanceAction(
     )
   ).data
 }
-export const roamGuardAPI = {
+export const guardAPI = {
   getOverview,
   listRequests,
   getEvent,

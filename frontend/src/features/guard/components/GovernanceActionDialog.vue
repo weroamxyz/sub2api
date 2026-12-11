@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { roamGuardAPI } from '../api'
+import { guardAPI } from '../api'
 import { lockBodyScroll } from '../overlay'
 import type { ActionResult, ActionTarget } from '../types'
 const props = defineProps<{ target: ActionTarget | null }>()
@@ -62,14 +62,14 @@ async function submit() {
   busy.value = true
   error.value = ''
   try {
-    const result = await roamGuardAPI.applyGovernanceAction(target.kind, target.id, {
+    const result = await guardAPI.applyGovernanceAction(target.kind, target.id, {
       reason: reason.value.trim(),
       expected_version: target.version,
     })
     emit('completed', result)
   } catch (err) {
     conflict.value = (err as { status?: number })?.status === 409
-    error.value = conflict.value ? t('admin.roamGuard.actionConflict') : t('admin.roamGuard.actionFailed')
+    error.value = conflict.value ? t('admin.guard.actionConflict') : t('admin.guard.actionFailed')
     if (conflict.value) emit('stale')
   } finally {
     busy.value = false
@@ -93,17 +93,17 @@ onBeforeUnmount(() => {
         ref="dialog"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="roamguard-action-title"
+        aria-labelledby="guard-action-title"
         class="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-dark-900 dark:text-gray-100"
       >
-        <h2 id="roamguard-action-title" class="text-lg font-semibold">
-          {{ t(`admin.roamGuard.actions.${target.kind}`) }}
+        <h2 id="guard-action-title" class="text-lg font-semibold">
+          {{ t(`admin.guard.actions.${target.kind}`) }}
         </h2>
         <p class="mt-2 break-all text-sm">{{ target.label }} · v{{ target.version }}</p>
-        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.roamGuard.actionHint') }}</p>
+        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.guard.actionHint') }}</p>
         <form class="mt-4" @submit.prevent="submit">
           <label class="block text-sm"
-            >{{ t('admin.roamGuard.reason')
+            >{{ t('admin.guard.reason')
             }}<textarea
               v-model="reason"
               class="input mt-2 min-h-24 w-full"
@@ -111,20 +111,20 @@ onBeforeUnmount(() => {
               minlength="3"
               maxlength="1000"
               :disabled="busy"
-              :aria-label="t('admin.roamGuard.reason')"
+              :aria-label="t('admin.guard.reason')"
             />
           </label>
           <p v-if="error" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-300">{{ error }}</p>
           <div class="mt-5 flex justify-end gap-2">
             <button type="button" class="btn btn-secondary" :disabled="busy" @click="close">
-              {{ t('admin.roamGuard.cancel') }}</button
+              {{ t('admin.guard.cancel') }}</button
             ><button
               class="btn btn-primary"
               type="submit"
               :disabled="Array.from(reason.trim()).length < 3 || busy || conflict"
               data-test="confirm-action"
             >
-              {{ busy ? t('admin.roamGuard.loading') : t('admin.roamGuard.confirm') }}
+              {{ busy ? t('admin.guard.loading') : t('admin.guard.confirm') }}
             </button>
           </div>
         </form>

@@ -30,7 +30,7 @@ function apply() {
     positiveID(draft.account_id)
     emit('apply', { ...draft })
   } catch {
-    error.value = t('admin.roamGuard.invalidID')
+    error.value = t('admin.guard.invalidID')
   }
 }
 </script>
@@ -40,42 +40,42 @@ function apply() {
       {{ error }}
     </p>
     <label v-for="field in selectFields" :key="field.key" class="text-xs text-gray-600 dark:text-gray-300">
-      {{ t(`admin.roamGuard.fields.${field.key}`) }}
+      {{ t(`admin.guard.fields.${field.key}`) }}
       <select
         v-model="draft[field.key]"
         class="input mt-1 w-full"
-        :aria-label="t(`admin.roamGuard.fields.${field.key}`)"
+        :aria-label="t(`admin.guard.fields.${field.key}`)"
       >
-        <option value="">{{ t('admin.roamGuard.all') }}</option>
+        <option value="">{{ t('admin.guard.all') }}</option>
         <option v-for="value in field.values" :key="value" :value="value">
-          {{ t(`admin.roamGuard.${field.labels}.${value}`) }}
+          {{ t(`admin.guard.${field.labels}.${value}`) }}
         </option>
         <option
           v-if="draft[field.key] && !field.values.some((value) => value === draft[field.key])"
           :value="draft[field.key]"
         >
           {{
-            te(`admin.roamGuard.${field.labels}.${draft[field.key]}`)
-              ? t(`admin.roamGuard.${field.labels}.${draft[field.key]}`)
+            te(`admin.guard.${field.labels}.${draft[field.key]}`)
+              ? t(`admin.guard.${field.labels}.${draft[field.key]}`)
               : draft[field.key]
           }}
         </option>
       </select>
     </label>
     <label v-for="field in textFields" :key="field" class="text-xs text-gray-600 dark:text-gray-300">
-      {{ t(`admin.roamGuard.fields.${field}`) }}
+      {{ t(`admin.guard.fields.${field}`) }}
       <input
         v-model="draft[field]"
         class="input mt-1 w-full"
         type="text"
         :inputmode="field === 'api_key_id' || field === 'account_id' ? 'numeric' : undefined"
         :pattern="field === 'api_key_id' || field === 'account_id' ? '[0-9]+' : undefined"
-        :aria-label="t(`admin.roamGuard.fields.${field}`)"
+        :aria-label="t(`admin.guard.fields.${field}`)"
       />
     </label>
     <div class="flex items-end gap-2">
       <button type="submit" class="btn btn-primary" :disabled="loading">
-        {{ t('admin.roamGuard.apply') }}
+        {{ t('admin.guard.apply') }}
       </button>
       <button
         type="button"
@@ -83,7 +83,7 @@ function apply() {
         :disabled="loading"
         @click="emit('apply', emptyFilters())"
       >
-        {{ t('admin.roamGuard.reset') }}
+        {{ t('admin.guard.reset') }}
       </button>
     </div>
   </form>

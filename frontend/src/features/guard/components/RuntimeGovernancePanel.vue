@@ -11,28 +11,28 @@ function action(kind: ActionTarget['kind'], id: string) {
   if (target) emit('action', target)
 }
 const category = (value: string) =>
-  te(`admin.roamGuard.categories.${value}`) ? t(`admin.roamGuard.categories.${value}`) : value
+  te(`admin.guard.categories.${value}`) ? t(`admin.guard.categories.${value}`) : value
 </script>
 <template>
   <div class="space-y-5 text-sm text-gray-800 dark:text-gray-200">
     <section class="card p-5">
-      <h2 class="text-lg font-semibold">{{ t('admin.roamGuard.runtime.title') }}</h2>
+      <h2 class="text-lg font-semibold">{{ t('admin.guard.runtime.title') }}</h2>
       <p class="mt-2 text-gray-600 dark:text-gray-400">
         {{ runtime.lease_mode }} ·
         {{
-          t('admin.roamGuard.runtime.ttls', {
+          t('admin.guard.runtime.ttls', {
             idle: runtime.idle_ttl_seconds,
             reclaim: runtime.reclaim_idle_seconds,
           })
         }}
       </p>
       <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        {{ t('admin.roamGuard.runtime.liveHint') }} · {{ formatTime(runtime.as_of, locale) }}
+        {{ t('admin.guard.runtime.liveHint') }} · {{ formatTime(runtime.as_of, locale) }}
       </p>
     </section>
     <section class="card overflow-hidden">
       <h3 class="p-5 font-semibold">
-        {{ t('admin.roamGuard.runtime.leases') }} ({{
+        {{ t('admin.guard.runtime.leases') }} ({{
           runtime.leases.filter((item) => !platform || item.platform === platform).length
         }})
       </h3>
@@ -53,7 +53,7 @@ const category = (value: string) =>
                 scope="col"
                 class="whitespace-nowrap p-4"
               >
-                {{ t(`admin.roamGuard.fields.${field}`) }}
+                {{ t(`admin.guard.fields.${field}`) }}
               </th>
             </tr>
           </thead>
@@ -73,12 +73,12 @@ const category = (value: string) =>
               <td class="p-4">
                 {{ formatTime(lease.last_activity_at, locale) }}
                 <p class="mt-1 text-gray-500">
-                  {{ t('admin.roamGuard.fields.acquired_at') }}: {{ formatTime(lease.acquired_at, locale) }}
+                  {{ t('admin.guard.fields.acquired_at') }}: {{ formatTime(lease.acquired_at, locale) }}
                 </p>
               </td>
               <td class="p-4">{{ formatTime(lease.idle_expires_at, locale) }}</td>
               <td class="p-4">
-                {{ lease.reclaimable ? t('admin.roamGuard.yes') : t('admin.roamGuard.no') }}
+                {{ lease.reclaimable ? t('admin.guard.yes') : t('admin.guard.no') }}
               </td>
             </tr>
           </tbody>
@@ -88,11 +88,11 @@ const category = (value: string) =>
         v-if="!runtime.leases.some((item) => !platform || item.platform === platform)"
         class="p-5 text-gray-500 dark:text-gray-400"
       >
-        {{ t('admin.roamGuard.empty') }}
+        {{ t('admin.guard.empty') }}
       </p>
     </section>
     <section class="card p-5">
-      <h3 class="mb-3 font-semibold">{{ t('admin.roamGuard.runtime.denies') }}</h3>
+      <h3 class="mb-3 font-semibold">{{ t('admin.guard.runtime.denies') }}</h3>
       <ul class="divide-y divide-gray-100 dark:divide-dark-700">
         <li
           v-for="item in runtime.denies"
@@ -104,7 +104,7 @@ const category = (value: string) =>
               {{ item.tenant_label || item.tenant_key }} <TenantBadge :trust="item.tenant_trust" />
             </p>
             <p class="mt-1 break-all text-xs">
-              {{ t('admin.roamGuard.fields.api_key_id') }}: {{ item.api_key_id }} · {{ item.status }} · v{{
+              {{ t('admin.guard.fields.api_key_id') }}: {{ item.api_key_id }} · {{ item.status }} · v{{
                 item.version
               }}
               · {{ formatTime(item.expires_at, locale) }}
@@ -118,7 +118,7 @@ const category = (value: string) =>
               class="mt-2 text-primary-600 underline dark:text-primary-400"
               @click="emit('view', item.source_event_id)"
             >
-              {{ t('admin.roamGuard.sourceEvent') }}
+              {{ t('admin.guard.sourceEvent') }}
             </button>
           </div>
           <button
@@ -126,16 +126,16 @@ const category = (value: string) =>
             :disabled="item.status !== 'active'"
             @click="action('deny', item.deny_id)"
           >
-            {{ t('admin.roamGuard.actions.deny') }}
+            {{ t('admin.guard.actions.deny') }}
           </button>
         </li>
       </ul>
       <p v-if="!runtime.denies.length" class="text-gray-500 dark:text-gray-400">
-        {{ t('admin.roamGuard.empty') }}
+        {{ t('admin.guard.empty') }}
       </p>
     </section>
     <section class="card p-5">
-      <h3 class="mb-3 font-semibold">{{ t('admin.roamGuard.runtime.taints') }}</h3>
+      <h3 class="mb-3 font-semibold">{{ t('admin.guard.runtime.taints') }}</h3>
       <ul class="divide-y divide-gray-100 dark:divide-dark-700">
         <li
           v-for="item in runtime.taints"
@@ -145,7 +145,7 @@ const category = (value: string) =>
           <div>
             <p class="break-all font-medium">{{ item.tenant_label || item.tenant_key }}</p>
             <p class="mt-1 text-xs">
-              {{ t('admin.roamGuard.fields.api_key_id') }}: {{ item.api_key_id }} · {{ item.status }} · v{{
+              {{ t('admin.guard.fields.api_key_id') }}: {{ item.api_key_id }} · {{ item.status }} · v{{
                 item.version
               }}
               · {{ formatTime(item.expires_at, locale) }}
@@ -158,7 +158,7 @@ const category = (value: string) =>
               class="ml-3 text-primary-600 underline dark:text-primary-400"
               @click="emit('view', item.parent_event_id)"
             >
-              {{ t('admin.roamGuard.parentEvent') }}
+              {{ t('admin.guard.parentEvent') }}
             </button>
           </div>
           <button
@@ -166,16 +166,16 @@ const category = (value: string) =>
             :disabled="item.status !== 'active'"
             @click="action('taint', item.taint_id)"
           >
-            {{ t('admin.roamGuard.actions.taint') }}
+            {{ t('admin.guard.actions.taint') }}
           </button>
         </li>
       </ul>
       <p v-if="!runtime.taints.length" class="text-gray-500 dark:text-gray-400">
-        {{ t('admin.roamGuard.empty') }}
+        {{ t('admin.guard.empty') }}
       </p>
     </section>
     <section class="card p-5">
-      <h3 class="mb-3 font-semibold">{{ t('admin.roamGuard.runtime.quarantines') }}</h3>
+      <h3 class="mb-3 font-semibold">{{ t('admin.guard.runtime.quarantines') }}</h3>
       <ul class="divide-y divide-gray-100 dark:divide-dark-700">
         <li
           v-for="item in runtime.quarantines.filter((item) => !platform || item.platform === platform)"
@@ -193,7 +193,7 @@ const category = (value: string) =>
               class="mt-2 text-primary-600 underline dark:text-primary-400"
               @click="emit('view', item.source_event_id)"
             >
-              {{ t('admin.roamGuard.sourceEvent') }}
+              {{ t('admin.guard.sourceEvent') }}
             </button>
           </div>
           <button
@@ -201,7 +201,7 @@ const category = (value: string) =>
             :disabled="item.status !== 'active'"
             @click="action('quarantine', item.quarantine_id)"
           >
-            {{ t('admin.roamGuard.actions.quarantine') }}
+            {{ t('admin.guard.actions.quarantine') }}
           </button>
         </li>
       </ul>
@@ -209,7 +209,7 @@ const category = (value: string) =>
         v-if="!runtime.quarantines.some((item) => !platform || item.platform === platform)"
         class="text-gray-500 dark:text-gray-400"
       >
-        {{ t('admin.roamGuard.empty') }}
+        {{ t('admin.guard.empty') }}
       </p>
     </section>
   </div>

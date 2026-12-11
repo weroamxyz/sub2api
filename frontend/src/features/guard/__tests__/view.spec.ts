@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import en from '@/i18n/locales/en/admin/roamGuard'
-import RoamGuardView from '../RoamGuardView.vue'
+import en from '@/i18n/locales/en/admin/guard'
+import GuardView from '../GuardView.vue'
 import { detail, evidence, overview, runtime } from './fixtures'
 const api = vi.hoisted(() => ({
   getOverview: vi.fn(),
@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
   applyGovernanceAction: vi.fn(),
 }))
 vi.mock('../policyApi', () => ({ policyAPI: {getPolicy: vi.fn().mockRejectedValue(new Error('offline'))} }))
-vi.mock('../api', () => ({ roamGuardAPI: api }))
+vi.mock('../api', () => ({ guardAPI: api }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('vue-chartjs', () => ({ Bar: { props: ['data', 'options'], template: '<div data-test="chart" />' } }))
 let wrapper: VueWrapper | undefined
@@ -32,7 +32,7 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 async function render() {
-  wrapper = mount(RoamGuardView, {
+  wrapper = mount(GuardView, {
     attachTo: document.body,
     global: {
       plugins: [
@@ -47,24 +47,25 @@ async function render() {
   await flushPromises()
   return wrapper
 }
-describe('RoamGuard workspaces', () => {
+describe('Guard workspaces', () => {
   it('routes a drawer evidence sample to the policy sandbox', async () => {
     const view = await render()
-    view.findComponent({name:'TriggerDetailDrawer'}).vm.$emit('sandbox','redacted sample')
+    view.findComponent({name:'TriggerDetailDrawer'}).vm.$emit('sandbox','redacted sample','openai')
     await flushPromises()
-    expect(view.get('#roamguard-tab-policy').attributes('aria-selected')).toBe('true')
+    expect(view.get('#guard-tab-policy').attributes('aria-selected')).toBe('true')
     expect(view.findComponent({name:'PolicyCenterPanel'}).props('sample')).toBe('redacted sample')
+    expect(view.findComponent({name:'PolicyCenterPanel'}).props('samplePlatform')).toBe('openai')
   })
 
   it('navigates the workspace tabs with the keyboard', async () => {
     const view = await render()
-    await view.get('#roamguard-tab-overview').trigger('keydown', { key: 'ArrowRight' })
+    await view.get('#guard-tab-overview').trigger('keydown', { key: 'ArrowRight' })
     await flushPromises()
-    expect(view.get('#roamguard-tab-requests').attributes('aria-selected')).toBe('true')
-    expect(document.activeElement?.id).toBe('roamguard-tab-requests')
-    await view.get('#roamguard-tab-requests').trigger('keydown', { key: 'End' })
+    expect(view.get('#guard-tab-requests').attributes('aria-selected')).toBe('true')
+    expect(document.activeElement?.id).toBe('guard-tab-requests')
+    await view.get('#guard-tab-requests').trigger('keydown', { key: 'End' })
     await flushPromises()
-    expect(view.get('#roamguard-tab-policy').attributes('aria-selected')).toBe('true')
+    expect(view.get('#guard-tab-policy').attributes('aria-selected')).toBe('true')
   })
   it('loads an overview and applies global time/platform filters to requests', async () => {
     const view = await render()
@@ -81,7 +82,7 @@ describe('RoamGuard workspaces', () => {
     )
     await view.get('[aria-label="Platform"]').setValue('openai')
     await flushPromises()
-    await view.get('#roamguard-tab-requests').trigger('click')
+    await view.get('#guard-tab-requests').trigger('click')
     await flushPromises()
     expect(api.listRequests).toHaveBeenLastCalledWith(
       expect.objectContaining({ platform: 'openai', page: 1, page_size: 20 }),
@@ -116,7 +117,7 @@ describe('RoamGuard workspaces', () => {
     const view = await render()
     await vi.advanceTimersByTimeAsync(15000)
     expect(api.getRuntime).not.toHaveBeenCalled()
-    await view.get('#roamguard-tab-runtime').trigger('click')
+    await view.get('#guard-tab-runtime').trigger('click')
     await flushPromises()
     expect(api.getRuntime).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(15000)
