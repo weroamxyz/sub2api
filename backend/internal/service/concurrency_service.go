@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
-	"github.com/Wei-Shaw/sub2api/internal/roamguard"
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"go.uber.org/zap"
 	"golang.org/x/sync/singleflight"
 )
@@ -342,7 +342,7 @@ type UserLoadInfo struct {
 // Returns a release function that MUST be called when the request completes.
 func (s *ConcurrencyService) AcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int) (*AcquireResult, error) {
 	release := func() {}
-	if guard := roamguard.Default(); guard != nil {
+	if guard := guard.Default(); guard != nil {
 		var acquired bool
 		var err error
 		release, acquired, err = guard.TrySlot(ctx, accountID)

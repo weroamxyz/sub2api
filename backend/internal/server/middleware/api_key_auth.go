@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Wei-Shaw/sub2api/internal/roamguard"
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"net/http"
 	"strings"
 
@@ -176,7 +176,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		// 请求头覆写变量（{{user_id}} 等）的取值来源：只在此处由已认证的 Key 建立。
 		ctx = service.WithHeaderOverrideRequestScope(ctx, apiKey.User.ID, apiKey.ID, apiKey.GroupID)
 		c.Request = c.Request.WithContext(ctx)
-		if !roamguard.Ingress(c, apiKey.ID, apiKey.Name, apiKey.GroupID) {
+		if !guard.Ingress(c, apiKey.ID, apiKey.Name, apiKey.GroupID) {
 			return
 		}
 		billingInfoRequest := c.Request.URL.Path == "/v1/sub2api/billing"

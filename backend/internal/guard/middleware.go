@@ -1,0 +1,92 @@
+package guard
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+// Ingress runs after API key authentication. It preserves the exact body bytes.
+// Non-generation endpoints and websocket handshakes have no JSON body to check.
+func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
+	r := Default()
+	if r == nil {
+		stripInternal(c.Request.Header)
+		return true
+	}
+	path := c.Request.URL.Path
+	if !strings.Contains(path, "messages") && !strings.Contains(path, "responses") && !strings.Contains(path, "chat/completions") && !strings.Contains(path, ":generateContent") && !strings.Contains(path, ":streamGenerateContent") {
+		stripInternal(c.Request.Header)
+		return true
+	}
+	var body []byte
+	if c.Request.Body != nil {
+		// Bound the precheck copy. Oversize inputs are rejected before allocation or
+		// upstream transmission rather than bypassing policy on a truncated body.
+		var err error
+		body, err = io.ReadAll(io.LimitReader(c.Request.Body, 32<<20+1))
+		_ = c.Request.Body.Close()
+		if err != nil || len(body) > 32<<20 {
+			stripInternal(c.Request.Header)
+			c.AbortWithStatusJSON(413, gin.H{"error": gin.H{"type": "request_too_large", "message": "request exceeds guard inspection limit"}})
+			return false
+		}
+		c.Request.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	s := r.Begin(c.Request.Header, body, id, name, path)
+	if len(groups) > 0 {
+		s.GroupID = groups[0]
+	}
+	c.Request = c.Request.WithContext(WithScope(c.Request.Context(), s))
+	c.Writer = &guardWriter{ResponseWriter: c.Writer, scope: s, ctx: c.Request.Context()}
+	if r.Config.Enabled && c.Request.Method == http.MethodPost {
+		r.Evaluate(c.Request.Context(), s, protocolPlatform(s.Protocol))
+		if err := r.Precheck(c.Request.Context()); err != nil {
+			status := 503
+			retry := 5
+			var denied *DeniedError
+			if errors.As(err, &denied) {
+				status = denied.Status
+				retry = denied.RetryAfter
+			}
+			if retry > 0 {
+				c.Header("Retry-After", "30")
+			}
+			c.AbortWithStatusJSON(status, gin.H{"error": gin.H{"type": "guard_policy", "message": err.Error()}, "request_id": s.ID})
+			return false
+		}
+	}
+	if c.Request.Method == http.MethodPost {
+		s.ingressChecked = true
+	}
+	return true
+}
+func stripInternal(h http.Header) {
+	for k := range h {
+		if strings.HasPrefix(strings.ToLower(k), "x-sub2api-") {
+			delete(h, k)
+		}
+	}
+}
+
+type guardWriter struct {
+	gin.ResponseWriter
+	scope *Scope
+	ctx   context.Context
+}
+
+func (w *guardWriter) WriteHeader(code int) {
+	if code >= 500 && w.scope.busy.Load() {
+		code = 429
+		if r := Default(); r != nil {
+			r.LeaseBlocked(w.ctx, ErrBusy)
+		}
+		w.Header().Set("Retry-After", "3")
+	}
+	w.ResponseWriter.WriteHeader(code)
+}

@@ -25,7 +25,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
-	"github.com/Wei-Shaw/sub2api/internal/roamguard"
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -3027,7 +3027,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "invalid JSON payload")
 		return
 	}
-	if guard := roamguard.Default(); guard != nil {
+	if guard := guard.Default(); guard != nil {
 		if err := guard.CheckWSFrame(c.Request.Context(), firstMessage); err != nil {
 			closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, err.Error())
 			return
@@ -3580,7 +3580,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			ReasoningEffortMappings:     reasoningEffortMappings,
 			TurnStarted:                 recordTurnStart,
 			BeforeRequest: func(turn int, payload []byte, originalModel string) error {
-				if guard := roamguard.Default(); guard != nil {
+				if guard := guard.Default(); guard != nil {
 					if err := guard.CheckWSFrame(wsAttemptCtx, payload); err != nil {
 						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, err.Error(), err)
 					}
@@ -4542,7 +4542,7 @@ func openAIForwardErrorAlreadyCommunicated(c *gin.Context, writerSizeBeforeForwa
 }
 
 func openAIForwardMayFailover(c *gin.Context, writerSizeBeforeForward int, failoverErr *service.UpstreamFailoverError) bool {
-	if c != nil && c.Request != nil && roamguard.NoReplay(c.Request.Context()) {
+	if c != nil && c.Request != nil && guard.NoReplay(c.Request.Context()) {
 		return false
 	}
 	if c == nil || c.Writer == nil {
