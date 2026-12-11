@@ -2,8 +2,9 @@ import type { PolicyDraft, PolicyPreset, PolicyRule, PlatformPolicy, GuardPlatfo
 export const clonePlatform = (value: PlatformPolicy): PlatformPolicy =>
   JSON.parse(
     JSON.stringify({
+      enabled: value.enabled ?? true,
       preset: value.preset,
-      thresholds: value.thresholds,
+      thresholds: { ...value.thresholds, idle_ttl_seconds: value.thresholds.idle_ttl_seconds ?? 1800, reclaim_idle_seconds: value.thresholds.reclaim_idle_seconds ?? 180 },
       rules: value.rules
     })
   )
@@ -20,10 +21,12 @@ export function applyPreset(
         : [2, 3600, 1, 30, 15, 85]
   if (platform !== 'anthropic') {
     const [limit, ttl, cap, burst, rpm, similarity] = preset === 'lenient' ? [10,900,3,200,100,95] : preset === 'balanced' ? [5,1800,2,120,60,92] : [3,3600,1,80,40,90]
-    return {preset, rules: [], thresholds: {distill_refusal_limit: limit, distill_window_seconds:600, deny_ttl_seconds:ttl, tenant_cap:cap, simhash_burst_limit:burst, simhash_burst_rpm:rpm, simhash_similarity_percent:similarity, simhash_mode:preset === 'strict' ? 'observe' : 'off', taint_replay_mode:preset === 'strict' ? 'observe' : 'off'}}
+    return {preset, enabled: next.enabled, rules: [], thresholds: {idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit: limit, distill_window_seconds:600, deny_ttl_seconds:ttl, tenant_cap:cap, simhash_burst_limit:burst, simhash_burst_rpm:rpm, simhash_similarity_percent:similarity, simhash_mode:preset === 'strict' ? 'observe' : 'off', taint_replay_mode:preset === 'strict' ? 'observe' : 'off'}}
   }
   next.preset = preset
   Object.assign(next.thresholds, {
+    idle_ttl_seconds: 1800,
+    reclaim_idle_seconds: 180,
     distill_refusal_limit: limit,
     distill_window_seconds: 600,
     deny_ttl_seconds: ttl,
@@ -111,12 +114,30 @@ function importPlatformPack(text: string, draft: PlatformPolicy, observe: boolea
       else next.rules[index] = rule
     }
   }
+  if (!validLeaseDurations(next.thresholds)) throw new Error('invalid_lease_durations')
   next.preset = 'custom'
   return next
 }
 
 export const GUARD_PLATFORMS: GuardPlatform[] = ['anthropic', 'openai', 'antigravity']
-export const cloneDraft = (value: PolicyDraft): PolicyDraft => JSON.parse(JSON.stringify({platforms:value.platforms}))
+export const cloneDraft = (value: PolicyDraft): PolicyDraft => ({
+  enabled: value.enabled ?? true,
+  platforms: Object.fromEntries(GUARD_PLATFORMS.map(platform => [platform, clonePlatform(value.platforms[platform])])) as PolicyDraft['platforms']
+})
+export function validLeaseDurations(t: PlatformPolicy['thresholds']): boolean {
+  return Number.isInteger(t.idle_ttl_seconds) && t.idle_ttl_seconds >= 60 && t.idle_ttl_seconds <= 86400 &&
+    Number.isInteger(t.reclaim_idle_seconds) && t.reclaim_idle_seconds >= 30 && t.reclaim_idle_seconds <= t.idle_ttl_seconds
+}
+export function validActiveLeases(draft: PolicyDraft): boolean {
+  return !draft.enabled || GUARD_PLATFORMS.every(p => !draft.platforms[p].enabled || validLeaseDurations(draft.platforms[p].thresholds))
+}
+// Only bypass the validation gate for a shutdown; never sneak changes into an enabled platform.
+export function canSaveShutdown(draft: PolicyDraft, saved: PolicyDraft): boolean {
+  if (!draft.enabled) return true
+  if (!saved.enabled) return false
+  return GUARD_PLATFORMS.some(p => !draft.platforms[p].enabled) &&
+    GUARD_PLATFORMS.every(p => !draft.platforms[p].enabled || JSON.stringify(draft.platforms[p]) === JSON.stringify(saved.platforms[p]))
+}
 export function importPolicyPack(text: string, draft: PolicyDraft, observe: boolean, selected: GuardPlatform = 'anthropic'): PolicyDraft {
   const pack = JSON.parse(text)
   if (!pack || typeof pack !== 'object' || Array.isArray(pack) || (pack.schema && pack.schema !== 'sub2api.guard.policy_pack.v1')) throw new Error('invalid_pack')
@@ -128,10 +149,17 @@ export function importPolicyPack(text: string, draft: PolicyDraft, observe: bool
       if (!['lenient','balanced','strict'].includes(String(part.preset))) throw new Error('invalid_preset')
       base = applyPreset(base, part.preset as Exclude<PolicyPreset,'custom'>, platform)
     }
-    if (!part.rules && !part.thresholds && !part.preset) throw new Error('invalid_pack')
-    return part.rules || part.thresholds ? importPlatformPack(JSON.stringify(part), base, observe) : base
+    if (!part.rules && !part.thresholds && !part.preset && part.enabled === undefined) throw new Error('invalid_pack')
+    if (part.enabled !== undefined && typeof part.enabled !== 'boolean') throw new Error('invalid_pack')
+    const result = part.rules || part.thresholds ? importPlatformPack(JSON.stringify(part), base, observe) : base
+    if (part.enabled !== undefined) result.enabled = part.enabled as boolean
+    return result
   }
   if (pack.platforms) {
+    if (pack.enabled !== undefined) {
+      if (typeof pack.enabled !== 'boolean') throw new Error('invalid_pack')
+      next.enabled = pack.enabled
+    }
     if (typeof pack.platforms !== 'object' || Array.isArray(pack.platforms) || !Object.keys(pack.platforms).length) throw new Error('invalid_pack')
     for (const key of Object.keys(pack.platforms)) {
       if (!GUARD_PLATFORMS.includes(key as GuardPlatform)) throw new Error('invalid_platform')

@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { guardAPI } from './api'
+import { policyAPI } from './policyApi'
+import { GUARD_PLATFORMS } from './policyModel'
+import type { PolicyDocument } from './policyTypes'
 import type {
   ActionResult,
   ActionTarget,
@@ -46,6 +49,21 @@ const filters = ref(emptyFilters()),
   pageSize = ref(20)
 const overview = ref<Overview | null>(null),
   runtime = ref<Runtime | null>(null)
+const guardStatus = ref<{ enabled: boolean; platforms: Record<string, boolean> }>()
+let statusVersion = 0
+function policyLoaded(policy: PolicyDocument) {
+  ++statusVersion
+  guardStatus.value = { enabled: policy.enabled ?? true, platforms: Object.fromEntries(GUARD_PLATFORMS.map(p => [p, policy.platforms[p].enabled ?? true])) }
+}
+async function loadStatus() {
+  const version = ++statusVersion
+  try {
+    const policy = await policyAPI.getPolicy()
+    if (version === statusVersion) policyLoaded(policy)
+  } catch { /* Existing runtime status remains useful if policy reads fail. */ }
+}
+const disabledPlatforms = computed(() => GUARD_PLATFORMS.filter(p => guardStatus.value?.platforms[p] === false))
+const bypassVisible = computed(() => guardStatus.value?.enabled === false || disabledPlatforms.value.length > 0)
 const result = ref<RequestPage>({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
 const loading = ref(false),
   error = ref(''),
@@ -65,6 +83,7 @@ async function loadActive() {
   currentRequest = controller
   const version = ++serial,
     tab = activeTab.value
+  void loadStatus()
   if (tab === 'policy') { loading.value = false; error.value = ''; return }
   loading.value = true
   error.value = ''
@@ -88,7 +107,13 @@ async function loadActive() {
       if (version === serial) result.value = data
     } else {
       const data = await guardAPI.getRuntime(controller.signal)
-      if (version === serial) runtime.value = data
+      if (version === serial) {
+        runtime.value = data
+        if (data.guard_enabled !== undefined || data.platform_enabled !== undefined) {
+          ++statusVersion
+          guardStatus.value = {enabled: data.guard_enabled ?? guardStatus.value?.enabled ?? true, platforms: data.platform_enabled ?? guardStatus.value?.platforms ?? {}}
+        }
+      }
     }
   } catch (err) {
     if (!controller.signal.aborted && version === serial) {
@@ -212,6 +237,10 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </header>
+      <div v-if="bypassVisible" role="status" data-test="bypass-banner" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+        <p>{{ guardStatus?.enabled === false ? t('admin.guard.policy.globalBypassBanner') : t('admin.guard.policy.platformBypassBanner', { platforms: disabledPlatforms.map(p => t(`admin.guard.policy.${p}`)).join(', ') }) }}</p>
+        <button class="btn btn-secondary btn-sm" data-test="bypass-policy" @click="activeTab = 'policy'">{{ t('admin.guard.tabs.policy') }}</button>
+      </div>
       <div class="flex flex-wrap gap-2" role="tablist" :aria-label="t('admin.guard.title')">
         <button
           v-for="(tab, index) in tabs"
@@ -378,7 +407,7 @@ onBeforeUnmount(() => {
         />
       </section>
       <section v-show="activeTab === 'policy'" id="guard-panel-policy" role="tabpanel" aria-labelledby="guard-tab-policy">
-        <PolicyCenterPanel v-if="policyVisited" :sample="policySample" :sample-platform="policyPlatform" :refresh-token="policyRefresh" />
+        <PolicyCenterPanel v-if="policyVisited" :sample="policySample" :sample-platform="policyPlatform" :refresh-token="policyRefresh" @policy="policyLoaded" />
       </section>
     </div>
     <TriggerDetailDrawer

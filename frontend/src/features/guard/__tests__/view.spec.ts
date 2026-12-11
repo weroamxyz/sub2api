@@ -12,12 +12,14 @@ const api = vi.hoisted(() => ({
   getRuntime: vi.fn(),
   applyGovernanceAction: vi.fn(),
 }))
-vi.mock('../policyApi', () => ({ policyAPI: {getPolicy: vi.fn().mockRejectedValue(new Error('offline'))} }))
+const statusAPI = vi.hoisted(() => ({getPolicy:vi.fn()}))
+vi.mock('../policyApi', () => ({ policyAPI: statusAPI }))
 vi.mock('../api', () => ({ guardAPI: api }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('vue-chartjs', () => ({ Bar: { props: ['data', 'options'], template: '<div data-test="chart" />' } }))
 let wrapper: VueWrapper | undefined
 beforeEach(() => {
+  statusAPI.getPolicy.mockReset().mockRejectedValue(new Error('offline'))
   Object.values(api).forEach((mock) => mock.mockReset())
   api.getOverview.mockResolvedValue(overview())
   api.getRuntime.mockResolvedValue(runtime())
@@ -138,4 +140,26 @@ describe('Guard workspaces', () => {
     expect(view.find('[role="alert"]').exists()).toBe(false)
     expect(view.find('[data-test="overview-cards"]').exists()).toBe(true)
   })
+})
+
+it('shows a disabled platform banner from runtime and opens policy directly', async () => {
+ api.getRuntime.mockResolvedValue({...runtime(),guard_enabled:true,platform_enabled:{anthropic:true,openai:false,antigravity:true}})
+ const view=await render()
+ await view.get('#guard-tab-runtime').trigger('click'); await flushPromises()
+ expect(view.get('[data-test="bypass-banner"]').text()).toContain('Codex (OpenAI)')
+ expect(view.get('[data-test="bypass-banner"]').text()).not.toContain('Claude')
+ await view.get('[data-test="bypass-policy"]').trigger('click'); await flushPromises()
+ expect(view.get('#guard-tab-policy').attributes('aria-selected')).toBe('true')
+})
+it('loads global disabled state on the overview and updates only after a saved policy event', async () => {
+ const policy={enabled:false,platforms:{anthropic:{enabled:true},openai:{enabled:true},antigravity:{enabled:true}}}
+ statusAPI.getPolicy.mockResolvedValue(policy)
+ const view=await render()
+ expect(view.get('[data-test="bypass-banner"]').text()).toContain('Global Guard is off')
+ // A late fetch must not replace a newer successful save notification.
+ statusAPI.getPolicy.mockRejectedValue(new Error('offline'))
+ await view.get('#guard-tab-policy').trigger('click'); await flushPromises()
+ view.findComponent({name:'PolicyCenterPanel'}).vm.$emit('policy',{...policy,enabled:true})
+ await flushPromises()
+ expect(view.find('[data-test="bypass-banner"]').exists()).toBe(false)
 })

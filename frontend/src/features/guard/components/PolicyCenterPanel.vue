@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { policyAPI } from '../policyApi'
-import { applyPreset, cloneDraft, importPolicyPack, GUARD_PLATFORMS } from '../policyModel'
+import { applyPreset, cloneDraft, importPolicyPack, GUARD_PLATFORMS, validActiveLeases, canSaveShutdown } from '../policyModel'
 import type {
   GuardPlatform,
   PolicyDocument,
@@ -14,6 +14,7 @@ import type {
 import { lockBodyScroll } from '../overlay'
 import { CATEGORIES } from '../viewModel'
 const props = defineProps<{ sample?: string; samplePlatform?: GuardPlatform; refreshToken?: number }>()
+const emit = defineEmits<{ policy: [document: PolicyDocument] }>()
 const { t } = useI18n()
 const tr = (key: string, args: Record<string, string | number> = {}) =>
   t(`admin.guard.policy.${key}`, args)
@@ -85,25 +86,22 @@ const numericKeys = [
   'simhash_burst_limit',
   'simhash_burst_rpm',
   'simhash_similarity_percent',
-  'tenant_cap'
+  'tenant_cap',
+  'idle_ttl_seconds',
+  'reclaim_idle_seconds'
 ] as const
-const hasBlock = computed(
-  () =>
-    draft.value &&
-    (draft.value.rules.some((r) => r.mode === 'block') ||
-      draft.value.thresholds.simhash_mode === 'block' ||
-      draft.value.thresholds.taint_replay_mode === 'block')
-)
-const canSave = computed(
-  () =>
-    !busy.value &&
-    !conflict.value &&
-    !!validation.value?.valid &&
-    (!hasBlock.value ||
-      (!!validation.value?.can_activate_block && !validation.value.benign_conflicts.length)) &&
-    reason.value.trim().length >= 3 &&
-    reason.value.trim().length <= 1000
-)
+const hasBlock = computed(() => fullDraft.value?.enabled && GUARD_PLATFORMS.some(platform => {
+  const p = fullDraft.value!.platforms[platform]
+  return p.enabled && (p.rules.some(r => r.mode === 'block') || p.thresholds.simhash_mode === 'block' || p.thresholds.taint_replay_mode === 'block')
+}))
+const shutdown = computed(() => !!fullDraft.value && !!document.value && canSaveShutdown(fullDraft.value, cloneDraft(document.value)))
+const durationsValid = computed(() => !!fullDraft.value && validActiveLeases(fullDraft.value))
+const canSave = computed(() => !busy.value && !conflict.value && durationsValid.value &&
+  (shutdown.value || (!!validation.value?.valid && (!hasBlock.value ||
+    (!!validation.value?.can_activate_block && !validation.value.benign_conflicts.length)))) &&
+  reason.value.trim().length >= 3 && reason.value.trim().length <= 1000)
+function quickReason() { reason.value = tr('shutdownReason') }
+
 watch(
   () => [props.sample, props.samplePlatform] as const,
   ([value, platform]) => {
@@ -127,8 +125,9 @@ async function load() {
   error.value = ''
   try {
     const data = await policyAPI.getPolicy()
-    document.value = data
+    document.value = { ...data, ...cloneDraft(data) }
     fullDraft.value = cloneDraft(data)
+    emit('policy', document.value)
     conflict.value = false
     imported.value = false
     reason.value = ''
@@ -152,7 +151,7 @@ function custom() {
   if (draft.value) draft.value.preset = 'custom'
 }
 async function validate() {
-  if (!draft.value || busy.value) return
+  if (!draft.value || busy.value || !durationsValid.value) return
   busy.value = true
   error.value = ''
   try {
@@ -181,8 +180,9 @@ async function save() {
       reason: reason.value.trim(),
       force_observe_on_import: imported.value && forceObserve.value
     })
-    document.value = data
+    document.value = { ...data, ...cloneDraft(data) }
     fullDraft.value = cloneDraft(data)
+    emit('policy', document.value)
     reason.value = ''
     imported.value = false
     message.value = tr('saved')
@@ -340,14 +340,27 @@ function remove(rule: PolicyRule) {
     <button v-if="!draft || conflict" class="btn btn-secondary" :disabled="busy" @click="load">
       {{ tr('reload') }}
     </button>
-    <template v-if="draft && document">
+    <template v-if="draft && document && fullDraft">
+      <section class="card border-2 border-amber-300 p-5 dark:border-amber-700" data-test="global-switch-card">
+        <label class="flex flex-wrap items-center gap-3 text-lg font-semibold">
+          <input v-model="fullDraft.enabled" type="checkbox" role="switch" :disabled="busy || conflict" :aria-label="tr('globalSwitch')" data-test="global-switch" class="h-5 w-5" />
+          {{ tr('globalSwitch') }}
+          <span class="rounded-full px-3 py-1 text-xs" :class="fullDraft.enabled ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-gray-100 text-gray-700 dark:bg-dark-700 dark:text-gray-200'">{{ tr(fullDraft.enabled ? 'enabled' : 'bypass') }}</span>
+        </label>
+        <p class="mt-3 text-sm">{{ tr('globalSwitchHint') }}</p>
+      </section>
       <section class="card p-5 space-y-3">
-        <div class="flex flex-wrap gap-2" role="group" :aria-label="tr('platformConfiguration')"><button v-for="platform in GUARD_PLATFORMS" :key="platform" class="btn" :class="selected === platform ? 'btn-primary' : 'btn-secondary'" :aria-pressed="selected === platform" :disabled="busy || !!editor || importOpen" :data-test="`platform-${platform}`" @click="selected = platform">{{ tr(platform) }}</button></div>
+        <div class="flex flex-wrap gap-2" role="group" :aria-label="tr('platformConfiguration')"><button v-for="platform in GUARD_PLATFORMS" :key="platform" class="btn" :class="selected === platform ? 'btn-primary' : 'btn-secondary'" :aria-pressed="selected === platform" :disabled="busy || !!editor || importOpen" :data-test="`platform-${platform}`" @click="selected = platform">{{ tr(platform) }}<span class="ml-2 inline-flex items-center gap-1 text-xs"><span class="h-2 w-2 rounded-full" :class="fullDraft.platforms[platform].enabled ? 'bg-emerald-400' : 'bg-gray-400'" />{{ tr(fullDraft.platforms[platform].enabled ? 'enabled' : 'bypass') }}</span></button></div>
         <p class="text-sm">{{ tr('independent') }}</p>
         <p v-if="selected !== 'anthropic'" class="rounded-lg bg-blue-50 p-3 text-sm dark:bg-blue-950/30">{{ tr('agentHint') }}</p>
       </section>
+      <section class="card p-5">
+        <label class="flex items-center gap-3 font-semibold"><input v-model="draft.enabled" role="switch" type="checkbox" :disabled="busy || conflict" :aria-label="tr('platformSwitch')" data-test="platform-switch" class="h-5 w-5" />{{ tr('platformSwitch') }}</label>
+        <p class="mt-3 text-sm">{{ tr('platformSwitchHint') }}</p>
+        <p v-if="!draft.enabled || !fullDraft.enabled" role="status" class="mt-3 rounded-lg bg-amber-50 p-3 text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ tr('disabledDraft') }}</p>
+      </section>
       <fieldset :disabled="busy || conflict" class="space-y-5">
-        <section class="card p-5">
+        <section class="card p-5" :class="{ 'opacity-60': !draft.enabled || !fullDraft.enabled }">
           <h2 class="text-lg font-semibold">{{ tr('presets') }}</h2>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
             {{ tr('scope') }} · {{ tr('version', { version: document.version }) }} ·
@@ -382,8 +395,8 @@ function remove(rule: PolicyRule) {
                 }}<input
                   v-model.number="draft.thresholds[key]"
                   type="number"
-                  min="1"
-                  :max="key === 'simhash_similarity_percent' ? 100 : undefined"
+                  :min="key === 'idle_ttl_seconds' ? 60 : key === 'reclaim_idle_seconds' ? 30 : 1"
+                  :max="key === 'simhash_similarity_percent' ? 100 : key === 'reclaim_idle_seconds' ? draft.thresholds.idle_ttl_seconds : key === 'idle_ttl_seconds' ? 86400 : undefined"
                   class="input mt-1 w-full"
                   :aria-label="tr(key)"
                   @input="custom"
@@ -413,11 +426,13 @@ function remove(rule: PolicyRule) {
                 </select></label
               >
             </div>
+            <p class="mt-3 text-sm text-blue-700 dark:text-blue-300">{{ tr('longRequestHint') }}</p>
           </details>
+          <p v-if="!durationsValid" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-300">{{ tr('durationInvalid') }}</p>
         </section>
         <section class="card space-y-3 p-5">
           <h2 class="text-lg font-semibold">{{ tr('aiLoop') }}</h2>
-          <label class="flex items-center gap-2 text-sm"><input v-model="exportAll" type="checkbox" />{{ tr('exportAll') }}</label>
+          <label class="flex items-center gap-2 text-sm"><input v-model="exportAll" type="checkbox" data-test="export-all" />{{ tr('exportAll') }}</label>
           <p class="text-sm text-gray-500 dark:text-gray-400">
             {{ tr('aiHint') }}
           </p>
@@ -437,7 +452,7 @@ function remove(rule: PolicyRule) {
             {{ tr('exportCount', { count: bundle.summary.exported_samples }) }}
           </p>
         </section>
-        <section class="card p-5">
+        <section class="card p-5" :class="{ 'opacity-60': !draft.enabled || !fullDraft.enabled }">
           <div class="flex items-center justify-between gap-3">
             <h2 class="text-lg font-semibold">{{ tr('rules') }}</h2>
             <button class="btn btn-secondary" data-test="add-rule" @click="edit()">
@@ -554,7 +569,7 @@ function remove(rule: PolicyRule) {
             </ul>
           </div>
           <p class="text-sm text-amber-700 dark:text-amber-300">
-            {{ tr('saveHint') }}
+            {{ tr(shutdown ? 'shutdownSaveHint' : 'saveHint') }}
           </p>
           <label class="block text-sm"
             >{{ tr('reason')
@@ -567,6 +582,7 @@ function remove(rule: PolicyRule) {
               :aria-label="tr('reason')"
             />
           </label>
+          <button v-if="shutdown" class="btn btn-secondary" data-test="quick-reason" @click="quickReason">{{ tr('quickReason') }}</button>
           <button class="btn btn-primary" :disabled="!canSave" data-test="save" @click="save">
             {{ tr('save') }}
           </button>

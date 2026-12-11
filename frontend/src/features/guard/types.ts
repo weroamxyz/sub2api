@@ -229,6 +229,8 @@ export interface AccountQuarantine {
   source_event_id: string
 }
 export interface Runtime {
+  guard_enabled?: boolean
+  platform_enabled?: Record<Platform, boolean>
   as_of: string
   lease_mode: string
   idle_ttl_seconds: number
