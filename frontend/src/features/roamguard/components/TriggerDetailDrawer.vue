@@ -7,7 +7,7 @@ import type { ActionKind, ActionTarget, EventDetail, Evidence } from '../types'
 import { categoryClass, formatTime, resolveAction, safeJSON } from '../viewModel'
 import TenantBadge from './TenantBadge.vue'
 const props = defineProps<{ eventId: string | null; refreshToken?: number; suspended?: boolean }>()
-const emit = defineEmits<{ close: []; view: [id: string]; action: [target: ActionTarget] }>()
+const emit = defineEmits<{ close: []; view: [id: string]; action: [target: ActionTarget]; sandbox: [sample: string] }>()
 const { t, te, locale } = useI18n()
 const detail = ref<EventDetail | null>(null)
 const evidence = ref<Evidence | null>(null)
@@ -325,6 +325,7 @@ onBeforeUnmount(() => {
                       }}</pre>
                     </li>
                   </ul>
+                  <button v-if="snapshot.request?.last_user_turn?.text_preview" class="btn btn-secondary btn-sm" @click="emit('sandbox', snapshot.request.last_user_turn.text_preview)">{{ t('admin.roamGuard.policy.sendToSandbox') }}</button>
                   <h4 class="text-sm font-medium">{{ t('admin.roamGuard.lastInput') }}</h4>
                   <pre
                     class="rounded-xl bg-gray-50 p-4 text-sm dark:bg-dark-800"

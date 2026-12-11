@@ -20,6 +20,7 @@ import {
   requestQuery,
   resolveTimeWindow,
 } from './viewModel'
+import PolicyCenterPanel from './components/PolicyCenterPanel.vue'
 import OverviewCards from './components/OverviewCards.vue'
 import TrendChart from './components/TrendChart.vue'
 import TriggerFiltersPanel from './components/TriggerFilters.vue'
@@ -29,8 +30,13 @@ import RuntimeGovernancePanel from './components/RuntimeGovernancePanel.vue'
 import GovernanceActionDialog from './components/GovernanceActionDialog.vue'
 import TenantBadge from './components/TenantBadge.vue'
 const { t, te, locale } = useI18n()
-const tabs = ['overview', 'requests', 'runtime'] as const
+const tabs = ['overview', 'requests', 'runtime', 'policy'] as const
 const activeTab = ref<(typeof tabs)[number]>('overview')
+const policySample = ref('')
+const policyVisited = ref(false)
+watch(activeTab, value => { if (value === 'policy') policyVisited.value = true })
+const policyRefresh = ref(0)
+function sandbox(sample: string) { policySample.value = sample; activeTab.value = 'policy'; eventId.value = null }
 const range = ref<TimeRange>('24h'),
   platform = ref('')
 const window = ref(resolveTimeWindow(range.value))
@@ -58,6 +64,7 @@ async function loadActive() {
   currentRequest = controller
   const version = ++serial,
     tab = activeTab.value
+  if (tab === 'policy') { loading.value = false; error.value = ''; return }
   loading.value = true
   error.value = ''
   if (tab === 'requests')
@@ -97,6 +104,7 @@ async function loadActive() {
   }
 }
 function refresh() {
+  if (activeTab.value === 'policy') policyRefresh.value++
   window.value = resolveTimeWindow(range.value)
 }
 function tabKeydown(event: KeyboardEvent, index: number) {
@@ -368,6 +376,9 @@ onBeforeUnmount(() => {
           @view="eventId = $event"
         />
       </section>
+      <section v-show="activeTab === 'policy'" id="roamguard-panel-policy" role="tabpanel" aria-labelledby="roamguard-tab-policy">
+        <PolicyCenterPanel v-if="policyVisited" :sample="policySample" :refresh-token="policyRefresh" />
+      </section>
     </div>
     <TriggerDetailDrawer
       :event-id="eventId"
@@ -376,6 +387,7 @@ onBeforeUnmount(() => {
       @close="eventId = null"
       @view="eventId = $event"
       @action="actionTarget = $event"
+      @sandbox="sandbox"
     />
     <GovernanceActionDialog
       :target="actionTarget"
