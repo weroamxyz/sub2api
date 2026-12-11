@@ -78,7 +78,15 @@ func validatePolicy(p Policy, samples []string) (*compiledPolicy, gin.H) {
 			continue
 		}
 		ids := matchPolicy(c, s)
-		results = append(results, gin.H{"sample": Redact(s), "matched": len(ids) > 0, "matched_rules": ids})
+		matchedRules := []any{}
+		for _, id := range ids {
+			for _, rule := range p.Rules {
+				if rule.RuleID == id {
+					matchedRules = append(matchedRules, gin.H{"rule_id": id, "rule_name": rule.Name, "category": rule.Category, "mode": rule.Mode})
+				}
+			}
+		}
+		results = append(results, gin.H{"sample": Redact(s), "matched": len(ids) > 0, "matched_rules": matchedRules})
 	}
 	return c, gin.H{"valid": len(errs) == 0, "can_activate_block": len(errs) == 0 && len(conflicts) == 0, "errors": errs, "benign_conflicts": conflicts, "recent_backtest": gin.H{"scanned_events": 0, "matched_events": 0, "by_rule": []any{}}, "sample_results": results}
 }
