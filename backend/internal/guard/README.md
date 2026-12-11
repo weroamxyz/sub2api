@@ -36,7 +36,7 @@ Claude frontier_llm / reasoning_extraction 上游拒绝按逻辑请求去重，1
 
 ## 数据与后台 API
 
-迁移 `253_guard.sql` 独立创建五张表，触发时才写事件和脱敏证据。正常请求仅更新 5 分钟聚合计数，不保存正常 prompt/response。请求预检上限 32 MiB，原始上游响应嗅探按 8 MiB 有界缓存；超限片段不作为证据。证据预览 72 小时后不可通过 API 访问，后台每小时清理；事件元数据保留 30 天。概览正常请求计数按 5 分钟桶计算，任意非整桶时间边界的分母有至多一个桶的统计误差。
+迁移 `901_guard.sql` 独立创建五张表，触发时才写事件和脱敏证据。正常请求仅更新 5 分钟聚合计数，不保存正常 prompt/response。请求预检上限 32 MiB，原始上游响应嗅探按 8 MiB 有界缓存；超限片段不作为证据。证据预览 72 小时后不可通过 API 访问，后台每小时清理；事件元数据保留 30 天。概览正常请求计数按 5 分钟桶计算，任意非整桶时间边界的分母有至多一个桶的统计误差。
 
 证据自动脱敏 Key、Bearer、JWT、Cookie、Token、本地用户名路径和长 base64，只保留最新用户轮有限预览、工具名称和判定摘要。证据读取独立写入管理审计。Admin API 使用 `/api/v1/admin/guard` 下的 overview、requests、events/:id、events/:id/evidence、runtime，以及 denies/:id/release、taints/:id/clear、account-quarantines/:id/release。所有处置要求原因和 expected_version，冲突返回 409；不恢复因其他原因关闭或仍有隔离记录的账号。
 
@@ -70,7 +70,7 @@ Claude frontier_llm / reasoning_extraction 上游拒绝按逻辑请求去重，1
 
 策略结构以 `platforms.anthropic/openai/antigravity` 分治。冻结、Taint、SimHash、拒绝计数和并发配额均按平台隔离。无法明确识别的 composite 请求延迟到真实账号选定后检查，HTTP 出站前仍执行准入检查。
 旧 ROAMGUARD_* 环境变量作为 fallback；新 GUARD_* 显式值优先。旧单策略载荷仅迁入 anthropic，其他两平台初始化独立默认策略。新 schema 为 sub2api.guard.policy_pack.v1 / sub2api.guard.tuning_bundle.v1。
-历史 253_roamguard.sql/254_roamguard_policies.sql 保持原文以兼容已部署 checksum；同内容中立命名迁移为幂等别名，不会重建或清空数据。Redis 改用 guard: 命名空间；在线升级前需排空旧进程的 in-flight，避免旧/新命名空间并行调度。
+迁移 `902_guard_policies.sql` 保存策略，`903_guard_platform_controls.sql` 补充三平台独立开关与租约时长。Redis 改用 guard: 命名空间；在线升级前需排空旧进程的 in-flight，避免旧/新命名空间并行调度。
 
 
 ## 热生效旁路与平台租约时长（2026-12-11）
