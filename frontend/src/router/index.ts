@@ -655,8 +655,7 @@ const routes: RouteRecordRaw[] = [
       requiresAdmin: true,
       title: 'RoamGuard',
       titleKey: 'admin.roamGuard.title',
-      descriptionKey: 'admin.roamGuard.description',
-      requiresRiskControl: true
+      descriptionKey: 'admin.roamGuard.description'
     }
   },
   {
