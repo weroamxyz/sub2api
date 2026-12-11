@@ -11,7 +11,7 @@ import type {
 } from './types'
 
 export const PLATFORMS = ['anthropic', 'antigravity', 'openai'] as const
-export const CATEGORIES = [
+export const TREND_CATEGORIES = [
   'frontier_llm',
   'reasoning_extraction',
   'cyber',
@@ -21,18 +21,22 @@ export const CATEGORIES = [
   'tos_violation',
   'other',
 ] as const
-export const STAGES = ['precheck', 'upstream', 'postcheck', 'runtime'] as const
-export const DECISIONS = [
-  'allow',
-  'observe',
-  'block',
-  'throttle',
-  'busy',
-  'quarantine_tenant',
-  'taint_context',
-  'quarantine_account',
-  'no_replay',
+export const CATEGORIES = [
+  ...TREND_CATEGORIES,
+  'cryptanalysis',
+  'bio',
+  'general_harms',
+  'null',
+  'account_on_hold',
+  'organization_disabled',
+  'account_deactivated',
+  'tenant_frozen',
+  'lease_busy',
+  'account_quarantined',
+  'guard_unavailable',
 ] as const
+export const STAGES = ['ingress', 'upstream', 'terminal', 'lease', 'egress'] as const
+export const DECISIONS = ['block_request', 'throttle', 'quarantine_tenant', 'quarantine_account'] as const
 export const KPI_KEYS: (keyof KPIs)[] = [
   'evaluated_requests',
   'triggered_requests',
@@ -123,7 +127,7 @@ export function safeJSON(value: unknown): string {
 // Stack categories rather than lifecycle counts: a request can be blocked and refused.
 export function trendDatasets(buckets: TrendBucket[], label: (category: string) => string) {
   const colors = ['#8b5cf6', '#6366f1', '#ef4444', '#f59e0b', '#06b6d4', '#ec4899', '#f97316', '#64748b']
-  return CATEGORIES.map((category, index) => ({
+  return TREND_CATEGORIES.map((category, index) => ({
     label: label(category),
     backgroundColor: colors[index],
     data: buckets.map((bucket) => bucket.by_category?.[category] ?? 0),

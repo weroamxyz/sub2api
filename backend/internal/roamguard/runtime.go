@@ -123,7 +123,7 @@ func (r *Runtime) record(ctx context.Context, s *Scope, a Account, signal Signal
 	if signal.Terminal || signal.Category == "reasoning_extraction" || signal.Category == "frontier_llm" {
 		e.Severity = "high"
 	}
-	e.Evidence = Evidence(s.View, signal, rule, status, parent)
+	e.Evidence = Evidence(s.View, signal, rule, e.HTTPStatusUpstream, parent)
 	return e, nil
 }
 func protocolPlatform(p string) string {

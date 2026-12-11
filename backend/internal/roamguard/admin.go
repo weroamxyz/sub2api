@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -202,7 +204,12 @@ func (h *AdminHandler) release(kind string) gin.HandlerFunc {
 			Reason  string `json:"reason"`
 			Version int    `json:"expected_version"`
 		}
-		if c.ShouldBindJSON(&b) != nil || len(b.Reason) < 3 || len(b.Reason) > 1000 || b.Version < 1 {
+		if c.ShouldBindJSON(&b) != nil {
+			response.Error(c, 400, "reason and expected_version are required")
+			return
+		}
+		b.Reason = strings.TrimSpace(b.Reason)
+		if utf8.RuneCountInString(b.Reason) < 3 || utf8.RuneCountInString(b.Reason) > 1000 || b.Version < 1 {
 			response.Error(c, 400, "reason and expected_version are required")
 			return
 		}

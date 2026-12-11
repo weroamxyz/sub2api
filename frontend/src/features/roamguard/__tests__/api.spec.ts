@@ -27,7 +27,7 @@ describe('RoamGuard REST contract', () => {
       end_time: 'end',
       stage: 'upstream',
       category: 'cyber',
-      decision: 'block',
+      decision: 'block_request',
       api_key_id: 1,
       tenant_key: 'ace',
       account_id: 8,

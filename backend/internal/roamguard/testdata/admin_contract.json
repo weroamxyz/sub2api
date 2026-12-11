@@ -1,0 +1,455 @@
+{
+  "clear_taint": {
+    "code": 0,
+    "data": {
+      "status": "cleared",
+      "taint_id": "0330afa7e4807c21e47b6e5a3dd6f4a8",
+      "version": 2
+    },
+    "message": "success"
+  },
+  "empty_requests": {
+    "code": 0,
+    "data": {
+      "items": [],
+      "page": 1,
+      "page_size": 20,
+      "pages": 1,
+      "total": 0
+    },
+    "message": "success"
+  },
+  "empty_runtime": {
+    "code": 0,
+    "data": {
+      "as_of": "2026-12-11T06:10:11.574841Z",
+      "denies": [],
+      "idle_ttl_seconds": 1800,
+      "lease_mode": "pressure_reclaim",
+      "leases": [],
+      "quarantines": [],
+      "reclaim_idle_seconds": 180,
+      "taints": []
+    },
+    "message": "success"
+  },
+  "event": {
+    "code": 0,
+    "data": {
+      "event": {
+        "account_id": 8,
+        "account_name": "Account 8",
+        "action_status": "applied",
+        "api_key_id": 1,
+        "api_key_name": "gateway",
+        "category": "frontier_llm",
+        "decision": "block_request",
+        "deny_id": "",
+        "effective_until": null,
+        "egress_mode": "direct",
+        "event_id": "2fb5cb815733e1bca34e771d0bdc23f6",
+        "evidence_status": "available",
+        "http_status_client": 200,
+        "http_status_upstream": 200,
+        "inbound_protocol": "anthropic",
+        "logical_request_id": "8841bb9eb2acbecbefd4d848fd0c4cfa",
+        "model": "test",
+        "no_replay": true,
+        "occurred_at": "2026-12-11T14:10:11.575+08:00",
+        "parent_event_id": null,
+        "platform": "anthropic",
+        "provider_reason": "refusal",
+        "provider_request_id": "provider-1",
+        "proxy_id": null,
+        "proxy_name": "",
+        "quarantine_id": "",
+        "request_path": "/v1/messages",
+        "rule_ids": [],
+        "severity": "high",
+        "signal_source": "anthropic",
+        "stage": "upstream",
+        "stop_reason": "refusal",
+        "summary": "refusal: ",
+        "taint_id": "0330afa7e4807c21e47b6e5a3dd6f4a8",
+        "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
+        "tenant_label": "user:101",
+        "tenant_source": "trusted_header",
+        "tenant_trust": "T1"
+      },
+      "evidence_meta": {
+        "expires_at": "2026-12-14T14:10:11.575+08:00",
+        "status": "available"
+      },
+      "threshold": {
+        "limit": 3,
+        "observed_count": 1,
+        "window_seconds": 600
+      },
+      "timeline": [
+        {
+          "category": "frontier_llm",
+          "decision": "block_request",
+          "event_id": "2fb5cb815733e1bca34e771d0bdc23f6",
+          "occurred_at": "2026-12-11T14:10:11.575+08:00",
+          "stage": "upstream",
+          "summary": "refusal: "
+        }
+      ]
+    },
+    "message": "success"
+  },
+  "evidence": {
+    "code": 0,
+    "data": {
+      "event_id": "2fb5cb815733e1bca34e771d0bdc23f6",
+      "evidence_status": "available",
+      "expires_at": "2026-12-14T14:10:11.575+08:00",
+      "snapshot": {
+        "capture": {
+          "omitted_paths": [
+            "images",
+            "audio",
+            "base64"
+          ],
+          "redacted": true,
+          "truncated": false
+        },
+        "request": {
+          "context": {
+            "message_count": 1,
+            "system_summary": "",
+            "tool_count": 0,
+            "tool_names": [],
+            "user_turn_count": 1
+          },
+          "last_user_turn": {
+            "message_index": 0,
+            "role": "user",
+            "text_preview": "ordinary request",
+            "truncated": false
+          },
+          "matched_spans": []
+        },
+        "trigger": {
+          "reason_code": "refusal",
+          "rule_ids": [],
+          "similarity": {
+            "comparable_samples": 0,
+            "near_template_count": 0,
+            "rpm": 0,
+            "window_seconds": 600
+          },
+          "taint": {
+            "matched_lineage": false,
+            "parent_event_id": null
+          }
+        },
+        "upstream": {
+          "error_redacted": null,
+          "finish_reason": null,
+          "http_status": 200,
+          "refusal_preview": "",
+          "stop_details_redacted": {
+            "category": "frontier_llm",
+            "explanation": "policy refusal",
+            "type": "refusal"
+          },
+          "stop_reason": "refusal"
+        }
+      }
+    },
+    "message": "success"
+  },
+  "expired_evidence": {
+    "code": 0,
+    "data": {
+      "event_id": "2fb5cb815733e1bca34e771d0bdc23f6",
+      "evidence_status": "expired",
+      "expires_at": "2026-12-11T14:09:11.57626+08:00",
+      "snapshot": null
+    },
+    "message": "success"
+  },
+  "invalid_reason_0": {
+    "code": 400,
+    "message": "reason and expected_version are required"
+  },
+  "invalid_reason_1": {
+    "code": 400,
+    "message": "reason and expected_version are required"
+  },
+  "invalid_reason_2": {
+    "code": 400,
+    "message": "reason and expected_version are required"
+  },
+  "invalid_reason_3": {
+    "code": 400,
+    "message": "reason and expected_version are required"
+  },
+  "missing_event": {
+    "code": 404,
+    "message": "guard record not found"
+  },
+  "overview": {
+    "code": 0,
+    "data": {
+      "as_of": "2026-12-11T06:10:11.575592Z",
+      "kpis": {
+        "account_terminal_events": 0,
+        "distillation_or_reasoning_requests": 1,
+        "evaluated_requests": 1,
+        "precheck_blocked_requests": 0,
+        "throttled_or_busy_requests": 0,
+        "trigger_events": 1,
+        "trigger_rate": 1,
+        "triggered_requests": 1,
+        "upstream_refused_requests": 1
+      },
+      "runtime_summary": {
+        "active_account_quarantines": 1,
+        "active_leases": 1,
+        "active_taints": 1,
+        "active_tenant_denies": 1
+      },
+      "top_categories": [
+        {
+          "category": "frontier_llm",
+          "count": 1
+        }
+      ],
+      "top_rules": [],
+      "top_tenants": [
+        {
+          "api_key_id": 1,
+          "api_key_name": "gateway",
+          "blocked_requests": 0,
+          "latest_event_id": "2fb5cb815733e1bca34e771d0bdc23f6",
+          "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
+          "tenant_label": "user:101",
+          "tenant_trust": "T1",
+          "triggered_requests": 1
+        }
+      ],
+      "trends": [
+        {
+          "account_terminal": 0,
+          "bucket_start": "2026-12-11T06:05:00Z",
+          "by_category": {
+            "content_filter": 0,
+            "cyber": 0,
+            "frontier_llm": 0,
+            "other": 0,
+            "reasoning_extraction": 0,
+            "simhash_burst": 0,
+            "taint_replay": 0,
+            "tos_violation": 0
+          },
+          "by_platform": {
+            "anthropic": 0,
+            "antigravity": 0,
+            "openai": 0
+          },
+          "precheck_blocked": 0,
+          "triggered_requests": 0,
+          "upstream_refused": 0
+        },
+        {
+          "account_terminal": 0,
+          "bucket_start": "2026-12-11T06:10:00Z",
+          "by_category": {
+            "content_filter": 0,
+            "cyber": 0,
+            "frontier_llm": 1,
+            "other": 0,
+            "reasoning_extraction": 0,
+            "simhash_burst": 0,
+            "taint_replay": 0,
+            "tos_violation": 0
+          },
+          "by_platform": {
+            "anthropic": 1,
+            "antigravity": 0,
+            "openai": 0
+          },
+          "precheck_blocked": 0,
+          "triggered_requests": 1,
+          "upstream_refused": 1
+        }
+      ],
+      "window": {
+        "end_time": "2026-12-11T06:11:11.575499Z",
+        "granularity": "5m",
+        "start_time": "2026-12-11T06:09:11.575499Z"
+      }
+    },
+    "message": "success"
+  },
+  "release_deny": {
+    "code": 0,
+    "data": {
+      "deny_id": "deny-contract",
+      "status": "released",
+      "version": 2
+    },
+    "message": "success"
+  },
+  "release_quarantine": {
+    "code": 0,
+    "data": {
+      "account_schedulable": false,
+      "quarantine_id": "quarantine-contract",
+      "status": "released",
+      "version": 2
+    },
+    "message": "success"
+  },
+  "requests": {
+    "code": 0,
+    "data": {
+      "items": [
+        {
+          "account_id": 8,
+          "account_name": "Account 8",
+          "action_status": "applied",
+          "api_key_id": 1,
+          "api_key_name": "gateway",
+          "category": "frontier_llm",
+          "decision": "block_request",
+          "deny_id": "",
+          "effective_until": null,
+          "egress_mode": "direct",
+          "event_id": "2fb5cb815733e1bca34e771d0bdc23f6",
+          "evidence_status": "available",
+          "http_status_client": 200,
+          "http_status_upstream": 200,
+          "inbound_protocol": "anthropic",
+          "logical_request_id": "8841bb9eb2acbecbefd4d848fd0c4cfa",
+          "model": "test",
+          "no_replay": true,
+          "occurred_at": "2026-12-11T14:10:11.575+08:00",
+          "parent_event_id": null,
+          "platform": "anthropic",
+          "provider_reason": "refusal",
+          "provider_request_id": "provider-1",
+          "proxy_id": null,
+          "proxy_name": "",
+          "quarantine_id": "",
+          "request_path": "/v1/messages",
+          "rule_ids": [],
+          "severity": "high",
+          "signal_source": "anthropic",
+          "stage": "upstream",
+          "stop_reason": "refusal",
+          "summary": "refusal: ",
+          "taint_id": "0330afa7e4807c21e47b6e5a3dd6f4a8",
+          "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
+          "tenant_label": "user:101",
+          "tenant_source": "trusted_header",
+          "tenant_trust": "T1"
+        }
+      ],
+      "page": 1,
+      "page_size": 20,
+      "pages": 1,
+      "total": 1
+    },
+    "message": "success"
+  },
+  "runtime": {
+    "code": 0,
+    "data": {
+      "as_of": "2026-12-11T06:10:11.575905Z",
+      "denies": [
+        {
+          "account_id": 8,
+          "account_name": "Account 8",
+          "api_key_id": 1,
+          "api_key_name": "gateway",
+          "category": "frontier_llm",
+          "created_at": "2026-12-11T14:10:11.575045+08:00",
+          "deny_id": "deny-contract",
+          "expires_at": "2026-12-11T15:10:11.575045+08:00",
+          "platform": "anthropic",
+          "reason": "review required",
+          "reason_code": "TOS_VIOLATION",
+          "source_event_id": "2fb5cb815733e1bca34e771d0bdc23f6",
+          "status": "active",
+          "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
+          "tenant_label": "user:101",
+          "tenant_source": "trusted_header",
+          "tenant_trust": "T1",
+          "version": 1
+        }
+      ],
+      "idle_ttl_seconds": 1800,
+      "lease_mode": "pressure_reclaim",
+      "leases": [
+        {
+          "account_id": 8,
+          "account_name": "Account 8",
+          "acquired_at": "2026-12-11T14:10:11.575047+08:00",
+          "epoch": 1,
+          "idle_expires_at": "2026-12-11T14:40:11.575047+08:00",
+          "inflight": 1,
+          "last_activity_at": "2026-12-11T14:10:11.575047+08:00",
+          "platform": "anthropic",
+          "reclaimable": false,
+          "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
+          "tenant_label": "user:101",
+          "tenant_trust": "T1"
+        }
+      ],
+      "quarantines": [
+        {
+          "account_id": 8,
+          "account_name": "Account 8",
+          "api_key_id": 1,
+          "api_key_name": "gateway",
+          "category": "frontier_llm",
+          "created_at": "2026-12-11T14:10:11.575045+08:00",
+          "expires_at": null,
+          "platform": "anthropic",
+          "quarantine_id": "quarantine-contract",
+          "reason": "review required",
+          "reason_code": "TOS_VIOLATION",
+          "source_event_id": "2fb5cb815733e1bca34e771d0bdc23f6",
+          "status": "active",
+          "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
+          "tenant_label": "user:101",
+          "tenant_source": "trusted_header",
+          "tenant_trust": "T1",
+          "version": 1
+        }
+      ],
+      "reclaim_idle_seconds": 180,
+      "taints": [
+        {
+          "account_id": 0,
+          "account_name": "",
+          "api_key_id": 1,
+          "api_key_name": "gateway",
+          "category": "frontier_llm",
+          "created_at": "2026-12-11T14:10:11.575039+08:00",
+          "expires_at": "2026-12-11T14:40:11.575038+08:00",
+          "parent_event_id": "2fb5cb815733e1bca34e771d0bdc23f6",
+          "platform": "",
+          "reason": "refusal",
+          "reason_code": "",
+          "source_event_id": "2fb5cb815733e1bca34e771d0bdc23f6",
+          "status": "active",
+          "taint_id": "0330afa7e4807c21e47b6e5a3dd6f4a8",
+          "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
+          "tenant_label": "user:101",
+          "tenant_source": "trusted_header",
+          "tenant_trust": "T1",
+          "version": 1
+        }
+      ]
+    },
+    "message": "success"
+  },
+  "version_conflict": {
+    "code": 409,
+    "message": "control version conflict; refresh before retry"
+  }
+}

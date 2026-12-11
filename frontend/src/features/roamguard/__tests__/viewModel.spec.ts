@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   categoryClass,
+  CATEGORIES,
+  STAGES,
+  DECISIONS,
   emptyFilters,
   formatMetric,
   formatTime,
@@ -14,6 +17,14 @@ import {
 import { now, overview, runtime } from './fixtures'
 
 describe('RoamGuard view model', () => {
+  it('offers the stages, decisions and extended categories emitted by the backend', () => {
+    expect(STAGES).toEqual(['ingress', 'upstream', 'terminal', 'lease', 'egress'])
+    expect(DECISIONS).toEqual(['block_request', 'throttle', 'quarantine_tenant', 'quarantine_account'])
+    expect(CATEGORIES).toEqual(expect.arrayContaining([
+      'cryptanalysis', 'bio', 'general_harms', 'null', 'lease_busy',
+      'tenant_frozen', 'account_on_hold', 'organization_disabled', 'account_deactivated',
+    ]))
+  })
   it.each([
     ['1h', 3600000, '5m'],
     ['24h', 86400000, '1h'],

@@ -60,7 +60,7 @@ describe('Overview and requests', () => {
       ['Platform', 'openai'],
       ['Stage', 'upstream'],
       ['Risk category', 'cyber'],
-      ['Decision', 'block'],
+      ['Decision', 'block_request'],
       ['API Key ID', '12'],
       ['Tenant key', 'ace'],
       ['Account ID', '8'],
@@ -73,7 +73,7 @@ describe('Overview and requests', () => {
       platform: 'openai',
       stage: 'upstream',
       category: 'cyber',
-      decision: 'block',
+      decision: 'block_request',
       api_key_id: '12',
       tenant_key: 'ace',
       account_id: '8',
@@ -146,6 +146,13 @@ describe('Live governance', () => {
     await flushPromises()
     expect(document.querySelector<HTMLButtonElement>('[data-test="confirm-action"]')!.disabled).toBe(true)
     const textarea = document.querySelector('textarea')!
+    textarea.value = 'ab'
+    textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    expect(document.querySelector<HTMLButtonElement>('[data-test="confirm-action"]')!.disabled).toBe(true)
+    document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(api.applyGovernanceAction).not.toHaveBeenCalled()
     textarea.value = '  reviewed refusal  '
     textarea.dispatchEvent(new Event('input', { bubbles: true }))
     await flushPromises()

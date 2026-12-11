@@ -51,9 +51,9 @@ export function detail(overrides: Partial<EventDetail> = {}): EventDetail {
       {
         event_id: 'parent-1',
         occurred_at: now,
-        stage: 'precheck',
+        stage: 'ingress',
         category: 'taint_replay',
-        decision: 'block',
+        decision: 'block_request',
         summary: 'Previous risk',
       },
     ],

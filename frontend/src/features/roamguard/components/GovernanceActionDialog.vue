@@ -58,7 +58,7 @@ function keydown(event: KeyboardEvent) {
 }
 async function submit() {
   const target = props.target
-  if (!target || !reason.value.trim() || busy.value || conflict.value) return
+  if (!target || Array.from(reason.value.trim()).length < 3 || busy.value || conflict.value) return
   busy.value = true
   error.value = ''
   try {
@@ -108,6 +108,7 @@ onBeforeUnmount(() => {
               v-model="reason"
               class="input mt-2 min-h-24 w-full"
               required
+              minlength="3"
               maxlength="1000"
               :disabled="busy"
               :aria-label="t('admin.roamGuard.reason')"
@@ -120,7 +121,7 @@ onBeforeUnmount(() => {
             ><button
               class="btn btn-primary"
               type="submit"
-              :disabled="!reason.trim() || busy || conflict"
+              :disabled="Array.from(reason.trim()).length < 3 || busy || conflict"
               data-test="confirm-action"
             >
               {{ busy ? t('admin.roamGuard.loading') : t('admin.roamGuard.confirm') }}

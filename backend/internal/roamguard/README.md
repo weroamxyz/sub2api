@@ -45,3 +45,24 @@ Claude frontier_llm / reasoning_extraction 上游拒绝按逻辑请求去重，1
 ## 验证
 
 `GOTOOLCHAIN=auto go test ./internal/roamguard/...`；可加 `-race`。集成测试位于 repository/roamguard_upstream_test.go；现有 service、repository、middleware、handler、routes、Antigravity 包作为回归验证，服务器通过 `go build ./cmd/server` 编译。
+
+## 前后端联合契约验收（2026-12-11）
+
+统一分支使用下列路径（完整前缀 `/api/v1/admin/roamguard`）。前端共享客户端已解除一层成功包络，不再重复解包。
+
+| 方法和路径 | 入参 | data 核心字段 |
+| --- | --- | --- |
+| GET `/overview` | start_time、end_time、granularity、platform、category、api_key_id | window、as_of、kpis、trends、top_tenants、top_categories、top_rules、runtime_summary |
+| GET `/requests` | page、page_size、start_time、end_time、platform、stage、category、decision、api_key_id、tenant_key、account_id、request_id、keyword | items、total、page、page_size、pages |
+| GET `/events/:id` | 路径事件 ID | event、threshold、evidence_meta、timeline |
+| GET `/events/:id/evidence` | 路径事件 ID | event_id、evidence_status、expires_at、snapshot |
+| GET `/runtime` | 无 | as_of、lease_mode、idle_ttl_seconds、reclaim_idle_seconds、leases、denies、taints、quarantines |
+| POST `/denies/:id/release` | reason、expected_version | deny_id、status、version |
+| POST `/taints/:id/clear` | reason、expected_version | taint_id、status、version |
+| POST `/account-quarantines/:id/release` | reason、expected_version | quarantine_id、status、version、account_schedulable |
+
+筛选阶段使用 `ingress/upstream/terminal/lease/egress`；处置使用 `block_request/throttle/quarantine_tenant/quarantine_account`。类别筛选包含三平台安全类别、账号终态类别与本地准入类别；趋势的八个堆叠维度将其他类别归入 `other`，两者分别维护。事件无上游账号时 account_id 为 0、名称为空；proxy_id、parent_event_id、effective_until 可为 null。过期证据 snapshot 为 null，列表和运行时无记录均为 []。复用共享分页器，空列表 pages 为 1，前端接受该值。
+
+成功均为 HTTP 200 和 `{code:0,message:"success",data:...}`。无效查询或原因返回 400；事件不存在 404；版本冲突 409；依赖不可用 503。原因先去除首尾空白，再按 Unicode 字符校验 3–1000 字。解除隔离后的 account_schedulable 可以为 false，前端明确显示仍受其他策略约束。
+
+`admin_contract_test.go` 通过真实 Gin 路由覆盖八个端点、全部列表筛选、空集合、过期证据、版本冲突和原因校验，并与 `testdata/admin_contract.json` 校验字段/类型形状。前端 `backendContract.spec.ts` 通过真实 Axios 共享拦截器读取同一份响应样本。若刻意调整契约，运行 `UPDATE_ROAMGUARD_CONTRACT=1 GOTOOLCHAIN=auto go test ./internal/roamguard -run TestAdminFrontendContract` 更新样本，并同时评审前端适配。
