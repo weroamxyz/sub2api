@@ -17,6 +17,7 @@ var ErrNotFound = errors.New("guard record not found")
 
 type Store struct {
 	DB       *sql.DB
+	policy   *Policy
 	mu       sync.RWMutex
 	events   map[string]Event
 	controls map[string]Control

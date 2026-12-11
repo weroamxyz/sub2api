@@ -430,8 +430,10 @@ func TestLeaseSticksPerPlatformAndChoosesOwnedCandidate(t *testing.T) {
 }
 func TestSimhashBurstIgnoresSystemTemplates(t *testing.T) {
 	r := testRuntime()
-	r.Config.BurstLimit = 4
-	r.Config.BurstRPM = 4
+	policy := PresetPolicy("custom")
+	policy.Thresholds.SimhashBurstLimit = 4
+	policy.Thresholds.SimhashBurstRPM = 4
+	r.Store.policy = &policy
 	for i := 0; i < 4; i++ {
 		ctx, _ := scopeFor(r, "batch", fmt.Sprintf("Translate this long fixed corpus sample number %d into a complete structured output and list every numbered result exactly as requested without changing the template.", i))
 		err := r.Precheck(ctx)

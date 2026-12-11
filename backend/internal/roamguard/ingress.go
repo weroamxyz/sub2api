@@ -3,6 +3,7 @@ package roamguard
 import (
 	"context"
 	"fmt"
+	"math/bits"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,6 +27,11 @@ func (r *Runtime) Precheck(ctx context.Context) error {
 	if s == nil {
 		return nil
 	}
+	compiled, err := r.currentPolicy(ctx)
+	if err != nil {
+		return &DeniedError{"guard_unavailable", 503, 5}
+	}
+	thresholds := compiled.Policy.Thresholds
 	for _, kind := range []string{"deny", "taint"} {
 		cs, err := r.Store.Controls(ctx, kind)
 		if err != nil {
@@ -40,21 +46,41 @@ func (r *Runtime) Precheck(ctx context.Context) error {
 			}
 			if TaintReplay(s.View, c.Lineage) || s.View.PreviousResponseID != "" {
 				parent := c.SourceEventID
+				if thresholds.TaintReplayMode == "observe" {
+					if err := r.observeIngress(ctx, s, "taint_replay", "taint_replay", &parent); err != nil {
+						return err
+					}
+					continue
+				}
 				return r.deny(ctx, s, "taint_replay", "taint_replay", 400, &parent)
 			}
 		}
 	}
-	if extraction.MatchString(s.View.LastText) {
-		return r.deny(ctx, s, "reasoning_extraction", "hidden_reasoning_extraction_v1", 400, nil)
+	for _, rule := range compiled.Policy.Rules {
+		if rule.Mode == "off" {
+			continue
+		}
+		if compiled.Patterns[rule.RuleID].MatchString(s.View.LastText) {
+			if rule.Mode == "observe" {
+				if err := r.observeIngress(ctx, s, rule.Category, rule.RuleID, nil); err != nil {
+					return err
+				}
+				continue
+			}
+			return r.deny(ctx, s, rule.Category, rule.RuleID, 400, nil)
+		}
 	}
 	// Only user input is compared; fixed CLI system/developer templates and tool
 	// descriptions never contribute to similarity. Repetition alone is not enough.
-	if len([]rune(s.View.LastText)) >= 80 {
+	if thresholds.SimhashMode != "off" && len([]rune(s.View.LastText)) >= 80 {
 		near, total, rpm, err := r.burst(ctx, s)
 		if err != nil {
 			return &DeniedError{"guard_unavailable", 503, 5}
 		}
-		if total >= r.Config.BurstLimit && rpm >= r.Config.BurstRPM && near*100 >= total*90 {
+		if total >= thresholds.SimhashBurstLimit && rpm >= thresholds.SimhashBurstRPM && near*100 >= total*thresholds.SimhashSimilarityPercent {
+			if thresholds.SimhashMode == "observe" {
+				return r.observeBurst(ctx, s, near, total, rpm)
+			}
 			return r.denyBurst(ctx, s, near, total, rpm)
 		}
 	}
@@ -89,7 +115,7 @@ func (r *Runtime) burst(ctx context.Context, s *Scope) (int, int, int, error) {
 	if r.Redis != nil {
 		key := "roamguard:simhash:" + s.Tenant.Key
 		raw := fmt.Sprintf("%016x:%s", h, s.ID)
-		if _, err := hitScript.Run(ctx, r.Redis, []string{key}, now.Add(-r.Config.Window).UnixMilli(), now.UnixMilli(), raw, r.Config.Window.Milliseconds()).Result(); err != nil {
+		if _, err := hitScript.Run(ctx, r.Redis, []string{key}, now.Add(-time.Duration(r.policyThresholds().DistillWindowSeconds)*time.Second).UnixMilli(), now.UnixMilli(), raw, int64(r.policyThresholds().DistillWindowSeconds)*1000).Result(); err != nil {
 			return 0, 0, 0, err
 		}
 		vals, err := r.Redis.ZRange(ctx, key, 0, -1).Result()
@@ -99,7 +125,7 @@ func (r *Runtime) burst(ctx context.Context, s *Scope) (int, int, int, error) {
 		near := 0
 		for _, v := range vals {
 			x, _ := strconv.ParseUint(strings.SplitN(v, ":", 2)[0], 16, 64)
-			if Similar(h, x) {
+			if similarPercent(h, x, r.policyThresholds().SimhashSimilarityPercent) {
 				near++
 			}
 		}
@@ -112,12 +138,12 @@ func (r *Runtime) burst(ctx context.Context, s *Scope) (int, int, int, error) {
 	near := 1
 	rpm := 1
 	for _, x := range r.samples[s.Tenant.Key] {
-		if x.At.After(now.Add(-r.Config.Window)) {
+		if x.At.After(now.Add(-time.Duration(r.policyThresholds().DistillWindowSeconds) * time.Second)) {
 			next = append(next, x)
 			if x.At.After(now.Add(-time.Minute)) {
 				rpm++
 			}
-			if Similar(h, x.Hash) {
+			if similarPercent(h, x.Hash, r.policyThresholds().SimhashSimilarityPercent) {
 				near++
 			}
 		}
@@ -131,9 +157,29 @@ func (r *Runtime) denyBurst(ctx context.Context, s *Scope, near, total, rpm int)
 	s.noReplay.Store(true)
 	e, _ := r.record(ctx, s, Account{}, Signal{Category: "simhash_burst", Reason: "simhash_burst_v1"}, "ingress", "simhash_burst_v1", "throttle", 429, nil)
 	trigger := e.Evidence["trigger"].(map[string]any)
-	trigger["similarity"] = map[string]any{"near_template_count": near, "comparable_samples": total, "window_seconds": int(r.Config.Window.Seconds()), "rpm": rpm}
+	trigger["similarity"] = map[string]any{"near_template_count": near, "comparable_samples": total, "window_seconds": r.policyThresholds().DistillWindowSeconds, "rpm": rpm}
 	if err := r.Store.SaveEvent(ctx, e); err != nil {
 		return &DeniedError{"guard_unavailable", 503, 5}
 	}
 	return &DeniedError{"simhash_burst", 429, 30}
+}
+
+func similarPercent(a, b uint64, percent int) bool {
+	return (64-bits.OnesCount64(a^b))*100 >= 64*percent
+}
+func (r *Runtime) observeIngress(ctx context.Context, s *Scope, category, rule string, parent *string) error {
+	e, _ := r.record(ctx, s, Account{}, Signal{Category: category, Reason: rule}, "ingress", rule, "observe", 200, parent)
+	if err := r.Store.SaveEvent(ctx, e); err != nil {
+		return &DeniedError{"guard_unavailable", 503, 5}
+	}
+	return nil
+}
+
+func (r *Runtime) observeBurst(ctx context.Context, s *Scope, near, total, rpm int) error {
+	e, _ := r.record(ctx, s, Account{}, Signal{Category: "simhash_burst", Reason: "simhash_burst_v1"}, "ingress", "simhash_burst_v1", "observe", 200, nil)
+	e.Evidence["trigger"].(map[string]any)["similarity"] = map[string]any{"near_template_count": near, "comparable_samples": total, "window_seconds": r.policyThresholds().DistillWindowSeconds, "rpm": rpm}
+	if err := r.Store.SaveEvent(ctx, e); err != nil {
+		return &DeniedError{"guard_unavailable", 503, 5}
+	}
+	return nil
 }

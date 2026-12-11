@@ -30,6 +30,10 @@ func (h *AdminHandler) Register(g *gin.RouterGroup) {
 			c.Abort()
 		}
 	})
+	g.GET("/policy", h.Policy)
+	g.POST("/policy/validate", h.ValidatePolicy)
+	g.PUT("/policy", h.UpdatePolicy)
+	g.GET("/policy/export-samples", h.ExportPolicySamples)
 	g.GET("/overview", h.Overview)
 	g.GET("/requests", h.Requests)
 	g.GET("/events/:id", h.Event)
@@ -294,7 +298,7 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 	bucketSets := map[string]map[string]bool{}
 	for _, e := range events {
 		inc("triggered", e.LogicalRequestID)
-		if e.Stage == "ingress" {
+		if e.Stage == "ingress" && e.Decision != "observe" {
 			inc("precheck", e.LogicalRequestID)
 		}
 		if e.Stage == "upstream" {
@@ -322,7 +326,7 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 			tenants[tk]["triggered_requests"] = tenants[tk]["triggered_requests"].(int) + 1
 			tenantSeen[tk][e.LogicalRequestID] = true
 		}
-		if e.Stage == "ingress" && !tenantSeen[tk]["blocked:"+e.LogicalRequestID] {
+		if e.Stage == "ingress" && e.Decision != "observe" && !tenantSeen[tk]["blocked:"+e.LogicalRequestID] {
 			tenants[tk]["blocked_requests"] = tenants[tk]["blocked_requests"].(int) + 1
 			tenantSeen[tk]["blocked:"+e.LogicalRequestID] = true
 		}
@@ -342,7 +346,7 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 			}
 		}
 		count("triggered_requests")
-		if e.Stage == "ingress" {
+		if e.Stage == "ingress" && e.Decision != "observe" {
 			count("precheck_blocked")
 		}
 		if e.Stage == "upstream" {

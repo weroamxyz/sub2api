@@ -59,6 +59,8 @@ type sample struct {
 	Request string
 }
 type Runtime struct {
+	policy             policyState
+	policyMu           sync.Mutex
 	Config             Config
 	Store              *Store
 	Leases             *LeasePool
@@ -77,6 +79,7 @@ var defaultRuntime atomic.Pointer[Runtime]
 func New(c Config, store *Store, rdb *redis.Client) *Runtime {
 	r := &Runtime{Config: c, Store: store, Redis: rdb, samples: map[string][]sample{}, hits: map[string][]sample{}, evals: map[string]int64{}}
 	r.Leases = NewLeasePool(c, rdb)
+	r.Leases.DynamicCap = func() int { return r.policyThresholds().TenantCap }
 	return r
 }
 func SetDefault(r *Runtime) { defaultRuntime.Store(r) }
@@ -165,7 +168,8 @@ func (r *Runtime) Observe(ctx context.Context, a Account, status int, providerID
 			e.QuarantineID = c.ID
 		}
 	} else if s.Tenant.Key != "" {
-		until := time.Now().Add(r.Config.DenyTTL)
+		thresholds := r.policyThresholds()
+		until := time.Now().Add(time.Duration(thresholds.DenyTTLSeconds) * time.Second)
 		c := Control{ID: newID(), Kind: "taint", Tenant: s.Tenant, Category: signal.Category, Reason: signal.Reason, Status: "active", CreatedAt: time.Now(), ExpiresAt: &until, Version: 1, SourceEventID: e.ID, Lineage: append([]string{}, s.View.Lineage...)}
 		if err := r.Store.PutControl(ctx, c); err != nil {
 			slog.Error("roamguard taint persistence failed", "error", err)
@@ -175,10 +179,10 @@ func (r *Runtime) Observe(ctx context.Context, a Account, status int, providerID
 		}
 		if signal.Category == "frontier_llm" || signal.Category == "reasoning_extraction" {
 			count, err := r.hit(ctx, "refusal:"+s.Tenant.Key, s.ID)
-			e.Threshold = Threshold{int(r.Config.Window.Seconds()), count, 3}
+			e.Threshold = Threshold{thresholds.DistillWindowSeconds, count, thresholds.DistillRefusalLimit}
 			if err != nil {
 				slog.Error("roamguard counter failed", "error", err)
-			} else if count >= 3 && s.Tenant.Trust != "T3" {
+			} else if count >= thresholds.DistillRefusalLimit && s.Tenant.Trust != "T3" {
 				deny := c
 				deny.ID = newID()
 				deny.Kind = "deny"
@@ -203,7 +207,7 @@ var hitScript = redis.NewScript(`redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',AR
 func (r *Runtime) hit(ctx context.Context, key, id string) (int, error) {
 	now := time.Now()
 	if r.Redis != nil {
-		n, e := hitScript.Run(ctx, r.Redis, []string{"roamguard:window:" + key}, now.Add(-r.Config.Window).UnixMilli(), now.UnixMilli(), id, r.Config.Window.Milliseconds()).Int()
+		n, e := hitScript.Run(ctx, r.Redis, []string{"roamguard:window:" + key}, now.Add(-time.Duration(r.policyThresholds().DistillWindowSeconds)*time.Second).UnixMilli(), now.UnixMilli(), id, int64(r.policyThresholds().DistillWindowSeconds)*1000).Int()
 		return n, e
 	}
 	r.mu.Lock()
@@ -212,7 +216,7 @@ func (r *Runtime) hit(ctx context.Context, key, id string) (int, error) {
 	next := []sample{}
 	found := false
 	for _, x := range list {
-		if x.At.After(now.Add(-r.Config.Window)) {
+		if x.At.After(now.Add(-time.Duration(r.policyThresholds().DistillWindowSeconds) * time.Second)) {
 			next = append(next, x)
 			if x.Request == id {
 				found = true

@@ -36,11 +36,12 @@ type LeaseTicket struct {
 	Token     string
 }
 type LeasePool struct {
-	mu     sync.Mutex
-	leases map[int64]*Lease
-	Redis  *redis.Client
-	Config Config
-	Now    func() time.Time
+	mu         sync.Mutex
+	leases     map[int64]*Lease
+	Redis      *redis.Client
+	DynamicCap func() int
+	Config     Config
+	Now        func() time.Time
 }
 
 func NewLeasePool(c Config, r *redis.Client) *LeasePool {
@@ -104,7 +105,7 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 		}
 		b, _ := json.Marshal(ids)
 		m, _ := json.Marshal(meta)
-		out, err := acquireLease.Run(ctx, p.Redis, []string{leaseKey}, now.UnixMilli(), p.Config.IdleTTL.Milliseconds(), p.Config.ReclaimIdle.Milliseconds(), p.Config.TenantCap, t.Key, token, string(b), string(m), t.Label, t.Trust).Text()
+		out, err := acquireLease.Run(ctx, p.Redis, []string{leaseKey}, now.UnixMilli(), p.Config.IdleTTL.Milliseconds(), p.Config.ReclaimIdle.Milliseconds(), p.tenantCap(), t.Key, token, string(b), string(m), t.Label, t.Trust).Text()
 		if err != nil {
 			return LeaseTicket{}, ErrUnavailable
 		}
@@ -133,7 +134,7 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 			}
 		}
 	}
-	if count >= p.Config.TenantCap {
+	if count >= p.tenantCap() {
 		return LeaseTicket{}, ErrBusy
 	}
 	filtered := make([]Account, 0, len(accounts))
@@ -271,4 +272,11 @@ func (p *LeasePool) Eligible(ctx context.Context, t Tenant, id int64) bool {
 		}
 	}
 	return true
+}
+
+func (p *LeasePool) tenantCap() int {
+	if p.DynamicCap != nil {
+		return p.DynamicCap()
+	}
+	return p.Config.TenantCap
 }
