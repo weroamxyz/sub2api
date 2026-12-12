@@ -1430,6 +1430,79 @@ func TestHandleGeminiStreamingResponse_EventSeparatorIsExactlyOneBlankLine(t *te
 	}
 }
 
+func TestHandleGeminiStreamingResponse_SkipsEmptyUnwrappedObject(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc := newAntigravityTestService(&config.Config{
+		Gateway: config.GatewayConfig{MaxLineSize: defaultMaxLineSize},
+	})
+
+	t.Run("drops trailing v1internal empty trace frames", func(t *testing.T) {
+		c, rec := newAntigravityCompatContext(http.MethodPost, "/v1beta/models/gemini-4-neon:streamGenerateContent", nil)
+		first := `{"candidates":[{"content":{"role":"model","parts":[{"text":"Hello"}]}}]}`
+		second := `{"candidates":[{"content":{"role":"model","parts":[{"thoughtSignature":"sig","text":" world"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":4}}`
+		stream := fmt.Sprintf(
+			"data: {\"response\":%s,\"traceId\":\"t1\"}\n\ndata: {\"response\":%s,\"traceId\":\"t2\"}\n\ndata: {\"response\":{},\"traceId\":\"t3\"}\n\ndata: {\"response\": { },\"traceId\":\"t4\"}\r\n\r\n",
+			first, second,
+		)
+		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(stream)), Header: http.Header{}}
+
+		result, err := svc.handleGeminiStreamingResponse(c, resp, time.Now())
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.NotNil(t, result.usage)
+		require.Equal(t, 10, result.usage.InputTokens)
+		require.Equal(t, 4, result.usage.OutputTokens)
+		require.NotNil(t, result.firstTokenMs)
+		require.Equal(t, "data: "+first+"\n\ndata: "+second+"\n\n", rec.Body.String())
+		require.NotContains(t, rec.Body.String(), "data: {}")
+		require.NotContains(t, rec.Body.String(), "\n\n\n")
+	})
+
+	t.Run("preserves trailing usageMetadata frame while dropping empty objects", func(t *testing.T) {
+		c, rec := newAntigravityCompatContext(http.MethodPost, "/v1beta/models/gemini-4-neon:streamGenerateContent", nil)
+		contentChunk := `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}`
+		usageChunk := `{"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":5}}`
+		stream := fmt.Sprintf(
+			"data: {\"response\":{},\"traceId\":\"pre\"}\n\ndata: {\"response\":%s}\n\ndata: {\"response\":%s,\"traceId\":\"u1\"}\n\ndata: {}\n\n",
+			contentChunk, usageChunk,
+		)
+		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(stream)), Header: http.Header{}}
+
+		result, err := svc.handleGeminiStreamingResponse(c, resp, time.Now())
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Equal(t, 12, result.usage.InputTokens)
+		require.Equal(t, 5, result.usage.OutputTokens)
+		require.Equal(t, "data: "+contentChunk+"\n\ndata: "+usageChunk+"\n\n", rec.Body.String())
+	})
+
+	t.Run("non-streaming collector ignores trailing empty trace frames", func(t *testing.T) {
+		c, rec := newAntigravityCompatContext(http.MethodPost, "/v1beta/models/gemini-4-neon:generateContent", nil)
+		safetyChunk := `{"candidates":[{"finishReason":"SAFETY"}],"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":0}}`
+		stream := fmt.Sprintf(
+			"data: {\"response\":%s,\"traceId\":\"t1\"}\n\ndata: {\"response\":{},\"traceId\":\"t2\"}\n\n",
+			safetyChunk,
+		)
+		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(stream)), Header: http.Header{}}
+
+		result, err := svc.handleGeminiStreamToNonStreaming(c, resp, time.Now())
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Equal(t, 7, result.usage.InputTokens)
+		require.Contains(t, rec.Body.String(), `"finishReason":"SAFETY"`)
+	})
+
+	t.Run("non-streaming collector fails over when stream has only empty trace frames", func(t *testing.T) {
+		c, _ := newAntigravityCompatContext(http.MethodPost, "/v1beta/models/gemini-4-neon:generateContent", nil)
+		stream := "data: {\"response\":{},\"traceId\":\"only-empty\"}\n\n"
+		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(stream)), Header: http.Header{}}
+
+		_, err := svc.handleGeminiStreamToNonStreaming(c, resp, time.Now())
+		var failoverErr *UpstreamFailoverError
+		require.ErrorAs(t, err, &failoverErr)
+	})
+}
+
 func TestHandleGeminiStreamingResponse_ForwardedCommentFrames(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	svc := newAntigravityTestService(&config.Config{

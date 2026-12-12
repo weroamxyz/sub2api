@@ -275,12 +275,13 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 					payload = string(inner)
 				}
 
-				// 解析 usage
-				if u := extractGeminiUsage(inner); u != nil {
-					usage = u
-				}
 				var parsed map[string]any
 				if json.Unmarshal(inner, &parsed) == nil {
+					// v1internal 末尾追踪帧 {"response":{},"traceId":"..."} 解包后为空对象 {}，
+					// 无有效载荷，跳过不发给客户端，避免在 finishReason 终结帧后残留 data: {}。
+					if parsed != nil && len(parsed) == 0 {
+						continue
+					}
 					// Check for MALFORMED_FUNCTION_CALL
 					if candidates, ok := parsed["candidates"].([]any); ok && len(candidates) > 0 {
 						if cand, ok := candidates[0].(map[string]any); ok {
@@ -294,6 +295,11 @@ func (s *AntigravityGatewayService) handleGeminiStreamingResponse(c *gin.Context
 							}
 						}
 					}
+				}
+
+				// 解析 usage
+				if u := extractGeminiUsage(inner); u != nil {
+					usage = u
 				}
 
 				if firstTokenMs == nil {
@@ -462,7 +468,7 @@ func (s *AntigravityGatewayService) handleGeminiStreamToNonStreaming(c *gin.Cont
 			}
 
 			var parsed map[string]any
-			if err := json.Unmarshal(inner, &parsed); err != nil {
+			if err := json.Unmarshal(inner, &parsed); err != nil || len(parsed) == 0 {
 				continue
 			}
 
@@ -882,7 +888,7 @@ func (s *AntigravityGatewayService) collectClaudeStreamResponse(c *gin.Context, 
 			upstreamResponseModelObserverFromContext(c).ObserveGemini(inner)
 
 			var parsed map[string]any
-			if err := json.Unmarshal(inner, &parsed); err != nil {
+			if err := json.Unmarshal(inner, &parsed); err != nil || len(parsed) == 0 {
 				continue
 			}
 
