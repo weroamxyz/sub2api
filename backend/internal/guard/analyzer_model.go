@@ -149,9 +149,13 @@ func decryptAnalyzerKey(secret []byte, value string) (string, error) {
 
 // No transport error or provider body is ever returned: either may reflect credentials.
 func analyzerSafeError(err error) string {
+	var diagnostic *analyzerDiagnosticError
+	if errors.As(err, &diagnostic) {
+		return diagnostic.message
+	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return "analysis request timed out"
+		return "upstream request timed out"
 	case errors.Is(err, context.Canceled):
 		return "analysis request canceled"
 	case errors.Is(err, ErrAnalyzerInvalid):

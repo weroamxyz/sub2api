@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { guardAPI } from './api'
 import { policyAPI } from './policyApi'
+import { analyzerAPI } from './analyzerApi'
+import AnalyzerPanel from './components/AnalyzerPanel.vue'
 import { GUARD_PLATFORMS } from './policyModel'
 import type { PolicyDocument } from './policyTypes'
 import type {
@@ -33,12 +35,26 @@ import RuntimeGovernancePanel from './components/RuntimeGovernancePanel.vue'
 import GovernanceActionDialog from './components/GovernanceActionDialog.vue'
 import TenantBadge from './components/TenantBadge.vue'
 const { t, te, locale } = useI18n()
-const tabs = ['overview', 'requests', 'runtime', 'policy'] as const
+const tabs = ['overview', 'requests', 'runtime', 'policy', 'analyzer'] as const
 const activeTab = ref<(typeof tabs)[number]>('overview')
 const policySample = ref('')
 const policyPlatform = ref<'anthropic' | 'openai' | 'antigravity'>('anthropic')
 const policyVisited = ref(false)
-watch(activeTab, value => { if (value === 'policy') policyVisited.value = true })
+const analyzerVisited = ref(false)
+const pendingCount = ref(0)
+const pendingController = new AbortController()
+let pendingVersion = 0
+async function refreshPendingCount() {
+  const version = ++pendingVersion
+  try {
+    const result = await analyzerAPI.candidates('', 'pending', 200, 0, pendingController.signal)
+    if (version === pendingVersion && !pendingController.signal.aborted) pendingCount.value = result.items.length
+  } catch { /* Keep the last known badge; the approval panel handles read failures. */ }
+}
+watch(activeTab, value => {
+  if (value === 'policy') policyVisited.value = true
+  if (value === 'analyzer') analyzerVisited.value = true
+})
 const policyRefresh = ref(0)
 function sandbox(sample: string, platform: string) { policySample.value = sample; if (['anthropic', 'openai', 'antigravity'].includes(platform)) policyPlatform.value = platform as typeof policyPlatform.value; activeTab.value = 'policy'; eventId.value = null }
 const range = ref<TimeRange>('24h'),
@@ -109,7 +125,7 @@ async function loadActive() {
   const version = ++serial,
     tab = activeTab.value
   void loadStatus(tab !== 'runtime')
-  if (tab === 'policy') { loading.value = false; error.value = ''; return }
+  if (tab === 'policy' || tab === 'analyzer') { loading.value = false; error.value = ''; return }
   loading.value = true
   error.value = ''
   if (tab === 'requests')
@@ -157,6 +173,7 @@ function refresh() {
   window.value = resolveTimeWindow(range.value)
 }
 function tabKeydown(event: KeyboardEvent, index: number) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return
   const offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
   if (!offset && event.key !== 'Home' && event.key !== 'End') return
   event.preventDefault()
@@ -208,6 +225,7 @@ function completed(result: ActionResult) {
   refresh()
 }
 onMounted(() => {
+  void refreshPendingCount()
   poll = setInterval(() => {
     if (activeTab.value === 'runtime' && !document.hidden && !loading.value && !actionTarget.value)
       void loadActive()
@@ -215,6 +233,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   currentRequest?.abort()
+  pendingController.abort()
+  ++pendingVersion
   ++effectiveVersion
   ++policyVersion
   if (poll) clearInterval(poll)
@@ -281,6 +301,7 @@ onBeforeUnmount(() => {
           @keydown="tabKeydown($event, index)"
         >
           {{ t(`admin.guard.tabs.${tab}`) }}
+          <span v-if="tab === 'analyzer' && pendingCount > 0" class="rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold ring-1 ring-current" data-test="analyzer-pending-count" :aria-label="t('admin.guard.analyzer.pendingCount', {count: pendingCount})">{{ pendingCount >= 200 ? '200+' : pendingCount }}</span>
         </button>
       </div>
       <p
@@ -433,6 +454,9 @@ onBeforeUnmount(() => {
       </section>
       <section v-show="activeTab === 'policy'" id="guard-panel-policy" role="tabpanel" aria-labelledby="guard-tab-policy">
         <PolicyCenterPanel v-if="policyVisited" :active="activeTab === 'policy'" :sample="policySample" :sample-platform="policyPlatform" :refresh-token="policyRefresh" @policy="policyChanged" />
+      </section>
+      <section v-show="activeTab === 'analyzer'" id="guard-panel-analyzer" role="tabpanel" aria-labelledby="guard-tab-analyzer">
+        <AnalyzerPanel v-if="analyzerVisited" :active="activeTab === 'analyzer'" @approved="policyRefresh++" @pending-count="refreshPendingCount" />
       </section>
     </div>
     <TriggerDetailDrawer

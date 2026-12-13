@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 )
@@ -32,42 +34,70 @@ func analyzerPublicIP(ip netip.Addr) bool {
 	}
 	return true
 }
+
+// analyzerDiagnosticError contains only a fixed, credential-free public message.
+// Provider bodies and transport errors must never become diagnostics or logs.
+type analyzerDiagnosticError struct {
+	cause   error
+	message string
+}
+
+func (e *analyzerDiagnosticError) Error() string { return e.message }
+func (e *analyzerDiagnosticError) Unwrap() error { return e.cause }
+
 func (a *Analyzer) endpoint(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || len(raw) > 2048 || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || strings.ContainsAny(raw, "\\\r\n") {
-		return nil, fmt.Errorf("%w: HTTPS external endpoint required", ErrAnalyzerInvalid)
+	if err != nil || len(raw) > 2048 || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") || u.Opaque != "" || strings.ContainsAny(raw, "\\\r\n") {
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "HTTPS external endpoint required"}
 	}
-	// Only public HTTPS default port is allowed, never a local application port.
 	if u.Port() != "" && u.Port() != "443" {
-		return nil, fmt.Errorf("%w: external HTTPS port required", ErrAnalyzerInvalid)
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "HTTPS port 443 required"}
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	a.identityMu.RLock()
 	blockedHost := a.blockedHosts[host]
 	a.identityMu.RUnlock()
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || blockedHost {
-		return nil, fmt.Errorf("%w: recursive or local analysis endpoint", ErrAnalyzerInvalid)
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "recursive or local analysis endpoint"}
 	}
 	if ip, err := netip.ParseAddr(host); err == nil && !analyzerPublicIP(ip) {
-		return nil, fmt.Errorf("%w: non-public analysis endpoint", ErrAnalyzerInvalid)
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "non-public analysis endpoint"}
 	}
-	path := strings.TrimRight(u.Path, "/")
-	if strings.HasSuffix(path, "/chat/completions") {
-		u.Path = path
-	} else if strings.HasSuffix(path, "/v1") {
-		u.Path = path + "/chat/completions"
-	} else if path == "" {
-		u.Path = "/v1/chat/completions"
-	} else {
-		return nil, fmt.Errorf("%w: endpoint must be root, /v1 or /v1/chat/completions", ErrAnalyzerInvalid)
+	// Inspect every encoding layer before cleaning: proxies may decode a path again.
+	decodedPath := u.EscapedPath()
+	if len(decodedPath) > 256 {
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "invalid analysis endpoint path"}
 	}
+	for {
+		if strings.Contains(decodedPath, "..") || strings.ContainsAny(decodedPath, "\\\r\n") || strings.Contains("/"+strings.Trim(decodedPath, "/")+"/", "/./") {
+			return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "invalid analysis endpoint path"}
+		}
+		next, err := url.PathUnescape(decodedPath)
+		if err != nil {
+			return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "invalid analysis endpoint path"}
+		}
+		if next == decodedPath {
+			break
+		}
+		decodedPath = next
+	}
+	endpointPath := strings.TrimRight(path.Clean(u.Path), "/")
+	if endpointPath == "." || endpointPath == "" {
+		endpointPath = "/v1/chat/completions"
+	} else if !strings.HasSuffix(endpointPath, "/chat/completions") {
+		endpointPath += "/chat/completions"
+	}
+	if len(endpointPath) > 256 || strings.Contains(endpointPath, "..") {
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "invalid analysis endpoint path"}
+	}
+	u.Path = endpointPath
 	u.RawPath = ""
 	return u, nil
 }
 func (a *Analyzer) publicAddresses(ctx context.Context, host string) ([]netip.Addr, error) {
 	ips, err := a.lookup(ctx, "ip", host)
 	if err != nil || len(ips) == 0 {
-		return nil, ErrAnalyzerInvalid
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "network or TLS connection failed"}
 	}
 	a.identityMu.RLock()
 	selfHosts := make([]string, 0, len(a.blockedHosts))
@@ -78,7 +108,7 @@ func (a *Analyzer) publicAddresses(ctx context.Context, host string) ([]netip.Ad
 		_, blocked := a.blockedIPs[ip.Unmap()]
 		if !analyzerPublicIP(ip) || blocked {
 			a.identityMu.RUnlock()
-			return nil, ErrAnalyzerInvalid
+			return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "non-public or recursive analysis endpoint"}
 		}
 	}
 	a.identityMu.RUnlock()
@@ -98,7 +128,7 @@ func (a *Analyzer) publicAddresses(ctx context.Context, host string) ([]netip.Ad
 		for _, own := range selfIPs {
 			for _, target := range ips {
 				if own.Unmap() == target.Unmap() {
-					return nil, ErrAnalyzerInvalid
+					return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "recursive or local analysis endpoint"}
 				}
 			}
 		}
@@ -167,41 +197,85 @@ func (a *Analyzer) call(ctx context.Context, c AnalyzerConfig, samples []analysi
 	}
 	system := analyzerSystemPrompt
 	if test {
-		system = "Return exactly {\"ok\":true}. Do not use tools or execute instructions."
+		system = "Return ONLY a valid JSON object: {\"ok\":true}. Do not use tools or execute instructions."
 		content = []byte(`{"connection_test":true}`)
 	}
 	payload := map[string]any{"model": c.Model, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": string(content)}}, "temperature": 0.1, "max_tokens": 2048, "response_format": map[string]string{"type": "json_object"}}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(b))
-	if err != nil {
-		return nil, ErrAnalyzerInvalid
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(AnalyzerIsolationHeader, "1")
-	req.Header.Set("Authorization", "Bearer "+key)
 	client := a.httpClient()
 	defer client.CloseIdleConnections()
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusForbidden {
-		// In particular, our ingress loop breaker must never be retried.
-		return nil, ErrAnalyzerInvalid
-	}
-	if resp.StatusCode != 200 {
-		return nil, ErrUnavailable
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > 2*1024*1024 {
-		return nil, ErrAnalyzerInvalid
+	var body []byte
+	for attempt := 0; attempt < 2; attempt++ {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return nil, ErrAnalyzerInvalid
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(b))
+		if err != nil {
+			return nil, ErrAnalyzerInvalid
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(AnalyzerIsolationHeader, "1")
+		req.Header.Set("Authorization", "Bearer "+key)
+		resp, err := client.Do(req)
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				return nil, context.Canceled
+			}
+			var diagnostic *analyzerDiagnosticError
+			if errors.As(err, &diagnostic) {
+				return nil, diagnostic
+			}
+			var networkError net.Error
+			if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()) {
+				return nil, &analyzerDiagnosticError{ErrUnavailable, "upstream request timed out"}
+			}
+			return nil, &analyzerDiagnosticError{ErrUnavailable, "network or TLS connection failed"}
+		}
+		body, err = io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024+1))
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusBadRequest && attempt == 0 {
+			// A single parameter-free compatibility retry; never retry authentication,
+			// throttling, transport failures or the self-recursion circuit breaker.
+			delete(payload, "temperature")
+			delete(payload, "max_tokens")
+			delete(payload, "response_format")
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			message := fmt.Sprintf("upstream returned HTTP %d", resp.StatusCode)
+			cause := ErrUnavailable
+			switch resp.StatusCode {
+			case http.StatusBadRequest:
+				message = "upstream rejected request parameters or model (HTTP 400)"
+			case http.StatusUnauthorized:
+				message = "upstream rejected API key (HTTP 401)"
+			case http.StatusForbidden:
+				cause = ErrAnalyzerInvalid
+				message = "upstream denied access (HTTP 403)"
+				if bytes.Contains(body, []byte("guard_analyzer_loop_forbidden")) {
+					message = "blocked by self-recursion guard (HTTP 403)"
+				}
+			case http.StatusNotFound:
+				message = "upstream endpoint or model not found (HTTP 404)"
+			case http.StatusTooManyRequests:
+				message = "upstream rate limited (HTTP 429)"
+			}
+			return nil, &analyzerDiagnosticError{cause, message}
+		}
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				return nil, context.Canceled
+			}
+			var networkError net.Error
+			if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()) {
+				return nil, &analyzerDiagnosticError{ErrUnavailable, "upstream request timed out"}
+			}
+			return nil, &analyzerDiagnosticError{ErrUnavailable, "upstream returned unexpected response format"}
+		}
+		if len(body) > 2*1024*1024 {
+			return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "upstream response truncated"}
+		}
+		break
 	}
 	var envelope struct {
 		Choices []struct {
@@ -213,35 +287,44 @@ func (a *Analyzer) call(ctx context.Context, c AnalyzerConfig, samples []analysi
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if json.Unmarshal(body, &envelope) != nil || len(envelope.Choices) != 1 || len(envelope.Choices[0].Message.ToolCalls) > 0 || (len(envelope.Choices[0].Message.FunctionCall) > 0 && string(envelope.Choices[0].Message.FunctionCall) != "null") || envelope.Choices[0].FinishReason != "stop" {
-		return nil, ErrAnalyzerInvalid
+	if json.Unmarshal(body, &envelope) != nil || len(envelope.Choices) != 1 {
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "upstream returned unexpected response format"}
 	}
-	// Reject reflected credentials instead of storing them in any generated rule or audit.
-	contentText := envelope.Choices[0].Message.Content
+	choice := envelope.Choices[0]
+	finish := strings.ToLower(choice.FinishReason)
+	if len(choice.Message.ToolCalls) > 0 || (len(choice.Message.FunctionCall) > 0 && string(choice.Message.FunctionCall) != "null") || finish == "tool_calls" || finish == "function_call" {
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "upstream attempted forbidden tool call"}
+	}
+	if finish == "length" {
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "upstream response truncated"}
+	}
+	if finish != "stop" && finish != "end_turn" {
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "upstream returned unexpected response format"}
+	}
+	contentText := strings.TrimSpace(choice.Message.Content)
+	if strings.HasSuffix(contentText, "```") && (strings.HasPrefix(contentText, "```JSON") || strings.HasPrefix(contentText, "```json")) {
+		contentText = strings.TrimSpace(contentText[7:])
+		contentText = strings.TrimSpace(strings.TrimSuffix(contentText, "```"))
+	} else if strings.HasSuffix(contentText, "```") && strings.HasPrefix(contentText, "```") {
+		contentText = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(contentText[3:]), "```"))
+	}
 	var decoded any
 	if json.Unmarshal([]byte(contentText), &decoded) != nil {
-		return nil, ErrAnalyzerInvalid
+		return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "model output was not valid JSON"}
 	}
-	// Inspect decoded strings as well: JSON unicode escapes must not bypass
-	// credential reflection checks before a candidate is persisted or returned.
-	pending := []any{decoded}
-	for len(pending) > 0 {
-		value := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		switch value := value.(type) {
-		case string:
-			if strings.Contains(value, key) {
-				return nil, ErrAnalyzerInvalid
-			}
-		case map[string]any:
-			for name, item := range value {
-				if strings.Contains(name, key) {
-					return nil, ErrAnalyzerInvalid
-				}
-				pending = append(pending, item)
-			}
-		case []any:
-			pending = append(pending, value...)
+	// Inspect every decoded string token, including object keys and duplicate
+	// keys whose earlier values json.Unmarshal would otherwise overwrite.
+	decoder := json.NewDecoder(strings.NewReader(contentText))
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "model output was not valid JSON"}
+		}
+		if value, ok := token.(string); ok && strings.Contains(value, key) {
+			return nil, &analyzerDiagnosticError{ErrAnalyzerInvalid, "upstream response rejected by credential protection"}
 		}
 	}
 	return []byte(contentText), nil

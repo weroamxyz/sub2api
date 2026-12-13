@@ -9,11 +9,14 @@ import type { AnalyzerConfig, AnalyzerConfigPayload, AnalysisJob, RuleCandidate 
 import type { ActionResult, ActionTarget } from '../types'
 import { GUARD_PLATFORMS } from '../policyModel'
 const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
-const emit = defineEmits<{ approved: [] }>()
+const emit = defineEmits<{ approved: []; pendingCount: [] }>()
 const { t } = useI18n()
 const tr = (key: string, args: Record<string, string | number> = {}) => t(`admin.guard.analyzer.${key}`, args)
 const config = ref<AnalyzerConfig>()
-const savedReady = ref(false)
+const savedConfig = ref<AnalyzerConfig>()
+const configExpanded = ref(true)
+const configured = computed(() => !!savedConfig.value?.has_api_key && !!savedConfig.value.base_url && !!savedConfig.value.model)
+const savedReady = computed(() => configured.value && !!savedConfig.value?.enabled)
 const apiKey = ref(''), clearKey = ref(false), reason = ref('')
 const candidates = ref<RuleCandidate[]>([]), jobs = ref<AnalysisJob[]>([])
 const platform = ref(''), status = ref('pending'), offset = ref(0), busy = ref(false), error = ref(''), notice = ref('')
@@ -40,7 +43,7 @@ async function refreshLists() {
     analyzerAPI.candidates(platform.value, status.value, 50, offset.value, controller.signal),
     analyzerAPI.jobs(20, 0, controller.signal),
   ])
-  if (version === listVersion && !controller.signal.aborted) { candidates.value = list.items; jobs.value = history.items }
+  if (version === listVersion && !controller.signal.aborted) { candidates.value = list.items; jobs.value = history.items; emit('pendingCount') }
 }
 async function load() {
   busy.value = true
@@ -48,7 +51,8 @@ async function load() {
   try {
     const result = await analyzerAPI.get(controller.signal)
     config.value = result.config
-    savedReady.value = result.config.enabled && result.config.has_api_key
+    savedConfig.value = {...result.config}
+    configExpanded.value = !configured.value
     jobs.value = result.jobs
     apiKey.value = ''; clearKey.value = false; reason.value = ''; conflict.value = false
     await refreshLists()
@@ -56,17 +60,19 @@ async function load() {
   finally { busy.value = false }
 }
 async function action(kind: 'save' | 'test' | 'run') {
-  if (!config.value || busy.value || !valid.value || conflict.value) return
+  if (!config.value || busy.value || conflict.value || (kind !== 'run' && !valid.value)) return
   busy.value = true; error.value = ''; notice.value = ''
   try {
     if (kind === 'save') {
       if (Array.from(reason.value.trim()).length < 3) return
       config.value = await analyzerAPI.save(payload())
-      savedReady.value = config.value.enabled && config.value.has_api_key
+      savedConfig.value = {...config.value}
+      configExpanded.value = !configured.value
       apiKey.value = ''; clearKey.value = false; reason.value = ''; notice.value = tr('saved')
     } else if (kind === 'test') {
       const result = await analyzerAPI.test(payload())
-      notice.value = result.connected ? tr('connected', {ms: result.latency_ms}) : tr('testFailed')
+      if (result.connected) notice.value = tr('connected', {ms: result.latency_ms})
+      else error.value = tr('testFailedReason', {reason: result.error_message || tr('testFailed')})
     } else {
       const result = await analyzerAPI.run(platform.value)
       notice.value = tr(`job_${result.status}`)
@@ -74,7 +80,8 @@ async function action(kind: 'save' | 'test' | 'run') {
     }
   } catch (err) {
     conflict.value = (err as {status?: number})?.status === 409
-    error.value = tr(conflict.value ? 'conflict' : 'failed')
+    const message = (err as {message?: unknown})?.message
+    error.value = conflict.value ? tr('conflict') : kind === 'test' && typeof message === 'string' ? tr('testFailedReason', {reason: message}) : tr('failed')
   } finally { busy.value = false }
 }
 function review(candidate: RuleCandidate, kind: 'candidate_observe' | 'candidate_block' | 'candidate_reject') {
@@ -102,11 +109,16 @@ onBeforeUnmount(() => { clearInterval(timer); controller.abort(); listVersion++ 
   <section class="card space-y-5 p-5" data-test="analyzer-panel">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div><h2 class="text-lg font-semibold">{{ tr('title') }}</h2><p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ tr('hint') }}</p></div>
-      <button class="btn btn-secondary" :disabled="busy" data-test="reload-analyzer" @click="load">{{ t('admin.guard.refresh') }}</button>
+      <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-primary" :disabled="busy || !savedReady || conflict" data-test="run-analyzer" @click="action('run')">{{ tr('run') }}</button>
+      <button class="btn btn-secondary" :disabled="busy" data-test="reload-analyzer" @click="load">{{ t('admin.guard.refresh') }}</button></div>
+    </div>
+    <div v-if="savedConfig" class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-3 dark:bg-dark-800">
+      <div class="min-w-0 text-sm"><span class="font-medium" data-test="analyzer-channel-status">{{ tr(!configured ? 'channelUnconfigured' : savedConfig.enabled ? 'channelEnabled' : 'channelDisabled') }}</span><p v-if="configured" class="mt-1 break-all text-xs text-gray-500 dark:text-gray-400">{{ savedConfig.model }} · {{ savedConfig.base_url }}</p></div>
+      <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="configExpanded" aria-controls="guard-analyzer-configuration" data-test="toggle-analyzer-config" @click="configExpanded = !configExpanded">{{ tr(configExpanded ? 'collapseConfig' : 'configureChannel') }}</button>
     </div>
     <p v-if="error" role="alert" class="text-sm text-red-600 dark:text-red-300">{{ error }}</p>
-    <p v-if="notice" role="status" class="text-sm text-blue-700 dark:text-blue-300">{{ notice }}</p>
-    <form v-if="config" class="space-y-4" @submit.prevent="action('save')">
+    <p v-if="notice" role="status" class="text-sm text-emerald-700 dark:text-emerald-300">{{ notice }}</p>
+    <form v-if="config" v-show="configExpanded" id="guard-analyzer-configuration" class="space-y-4" @submit.prevent="action('save')">
       <label class="flex items-center justify-between gap-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700">
         <span><strong>{{ tr('enabled') }}</strong><span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">{{ tr('killSwitch') }}</span></span>
         <Toggle v-model="config.enabled" :disabled="busy" :aria-label="tr('enabled')" />
@@ -123,7 +135,6 @@ onBeforeUnmount(() => { clearInterval(timer); controller.abort(); listVersion++ 
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn btn-secondary" :disabled="busy || !valid || conflict" data-test="test-analyzer" @click="action('test')">{{ tr('test') }}</button>
         <button type="submit" class="btn btn-primary" :disabled="busy || !valid || conflict || Array.from(reason.trim()).length < 3" data-test="save-analyzer">{{ tr('save') }}</button>
-        <button type="button" class="btn btn-secondary" :disabled="busy || !savedReady || conflict" data-test="run-analyzer" @click="action('run')">{{ tr('run') }}</button>
       </div>
     </form>
     <div class="border-t border-gray-200 pt-5 dark:border-dark-700">

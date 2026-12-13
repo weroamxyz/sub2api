@@ -4,7 +4,6 @@ import Select from '@/components/common/Select.vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en/admin/guard'
-import AnalyzerPanel from '../components/AnalyzerPanel.vue'
 import Panel from '../components/PolicyCenterPanel.vue'
 import { applyPreset, importPolicyPack, cloneDraft, canSaveShutdown, validLeaseDurations, validActiveLeases, parseTrustedKeyIDs } from '../policyModel'
 import type { PolicyDocument, PlatformPolicy, PolicyRule, PolicyValidationResult } from '../policyTypes'
@@ -736,14 +735,14 @@ it('keeps document validation outside the platform panel and scrolls smoothly wi
 
 it('preserves an unsaved draft after candidate approval and reloads a clean draft', async () => {
   const w = await render()
-  await w.findComponent(AnalyzerPanel).vm.$emit('approved')
+  await w.setProps({refreshToken: (w.props('refreshToken') ?? 0) + 1})
   await flushPromises()
   expect(api.getPolicy).toHaveBeenCalledTimes(2)
   // Change a threshold through the existing editor rather than discarding the draft.
   const input = w.find('input[type="number"]')
   await input.setValue('900')
   api.getPolicy.mockClear()
-  await w.findComponent(AnalyzerPanel).vm.$emit('approved')
+  await w.setProps({refreshToken: (w.props('refreshToken') ?? 0) + 1})
   await flushPromises()
   expect(api.getPolicy).not.toHaveBeenCalled()
   expect(w.text()).toContain('Your unsaved policy draft was preserved')
@@ -751,7 +750,7 @@ it('preserves an unsaved draft after candidate approval and reloads a clean draf
 
 it.each(['save', 'reload'] as const)('clears the candidate approval notice after successful %s', async action => {
  const w = await render()
- await w.findComponent(AnalyzerPanel).vm.$emit('approved');await flushPromises()
+ await w.setProps({refreshToken: (w.props('refreshToken') ?? 0) + 1});await flushPromises()
  expect(w.text()).toContain('The approved rule is live')
  await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('review latest policy')
  await w.get('[data-test="validate"]').trigger('click');await flushPromises()
@@ -759,4 +758,9 @@ it.each(['save', 'reload'] as const)('clears the candidate approval notice after
  await w.get('[data-test="save"]').trigger('click');await flushPromises()
  if (action === 'reload') await click(w, 'Reload policy (discard draft)')
  expect(w.text()).not.toContain('The approved rule is live')
+})
+
+it('keeps AI analysis outside the platform policy editor', async () => {
+ const w = await render()
+ expect(w.find('[data-test=analyzer-panel]').exists()).toBe(false)
 })

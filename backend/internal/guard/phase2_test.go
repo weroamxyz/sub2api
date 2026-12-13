@@ -452,6 +452,21 @@ func TestPhase2AdminBoundaries(t *testing.T) {
 		w = request("PUT", "analyzer", q)
 		assert.Equal(t, 400, w.Code)
 	}
+
+	// Endpoint diagnostics must survive the real admin configuration boundary.
+	for _, tc := range []struct{ url, want string }{
+		{"http://analysis.example.com/v1", "HTTPS external endpoint required"},
+		{"https://analysis.example.com:8443/v1", "HTTPS port 443 required"},
+		{"https://analysis.example.com/api/%2e%2e/v1", "invalid analysis endpoint path"},
+	} {
+		q := analyzerConfigRequest{AnalyzerConfig: defaultAnalyzerConfig(), Reason: "review connection endpoint"}
+		q.BaseURL = tc.url
+		w = request("POST", "analyzer/test", q)
+		assert.Equal(t, 400, w.Code)
+		assert.Contains(t, w.Body.String(), tc.want)
+		assert.NotContains(t, w.Body.String(), tc.url)
+		assert.NotContains(t, w.Body.String(), phase2Key)
+	}
 	q := analyzerConfigRequest{AnalyzerConfig: defaultAnalyzerConfig(), ExpectedVersion: 1, Reason: "stale config review"}
 	w = request("PUT", "analyzer", q)
 	assert.Equal(t, 409, w.Code)
@@ -582,7 +597,7 @@ func TestPhase2ScheduledThresholdAndTimeout(t *testing.T) {
 	j, err := a.Run(ctx, "manual", "", "admin")
 	require.NoError(t, err)
 	assert.Equal(t, "failed", j.Status)
-	assert.Equal(t, "analysis request timed out", j.ErrorMessage)
+	assert.Equal(t, "upstream request timed out", j.ErrorMessage)
 	// A stale/invalid external DNS record cannot prevent emergency disable.
 	cfg.Enabled = false
 	q := analyzerConfigRequest{AnalyzerConfig: cfg}
@@ -944,5 +959,163 @@ func TestPhase2FixSampleLimitKeepsUnsentEvents(t *testing.T) {
 			assert.Len(t, second.SourceEventIDs, 1)
 			assert.NotContains(t, first.SourceEventIDs, second.SourceEventIDs[0])
 		})
+	}
+}
+
+func TestPhase2AnalyzerCompatibility(t *testing.T) {
+	s, a := analyzerFixture(t, false)
+	cfg, err := s.AnalyzerConfig(context.Background())
+	require.NoError(t, err)
+	calls := 0
+	a.testTransport = analyzerRoundTrip(func(r *http.Request) (*http.Response, error) {
+		calls++
+		var payload map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		assert.Equal(t, "Bearer "+phase2Key, r.Header.Get("Authorization"))
+		assert.Equal(t, "1", r.Header.Get(AnalyzerIsolationHeader))
+		assert.Contains(t, strings.ToLower(fmt.Sprint(payload["messages"])), "json")
+		assert.NotContains(t, payload, "tools")
+		assert.NotContains(t, payload, "tool_choice")
+		if calls == 1 {
+			assert.Equal(t, float64(2048), payload["max_tokens"])
+			assert.Equal(t, 0.1, payload["temperature"])
+			assert.Equal(t, map[string]any{"type": "json_object"}, payload["response_format"])
+			return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader("unsupported parameters " + phase2Key)), Header: make(http.Header)}, nil
+		}
+		assert.Len(t, payload, 2)
+		assert.Equal(t, cfg.Model, payload["model"])
+		return analyzerEnvelope("```json\n{\"ok\":true}\n```"), nil
+	})
+	result, err := a.call(context.Background(), cfg, nil, true)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"ok":true}`, string(result))
+	assert.Equal(t, 2, calls)
+}
+
+func TestPhase2AnalyzerSafeDiagnostics(t *testing.T) {
+	s, a := analyzerFixture(t, false)
+	cfg, err := s.AnalyzerConfig(context.Background())
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		status     int
+		body, want string
+		calls      int
+	}{
+		{400, "provider details", "upstream rejected request parameters or model (HTTP 400)", 2},
+		{401, "provider details", "upstream rejected API key (HTTP 401)", 1},
+		{403, "guard_analyzer_loop_forbidden", "blocked by self-recursion guard (HTTP 403)", 1},
+		{403, "provider details", "upstream denied access (HTTP 403)", 1},
+		{404, "provider details", "upstream endpoint or model not found (HTTP 404)", 1},
+		{429, "provider details", "upstream rate limited (HTTP 429)", 1},
+		{500, "provider details", "upstream returned HTTP 500", 1},
+		{200, "invalid response", "upstream returned unexpected response format", 1},
+	} {
+		t.Run(fmt.Sprintf("%d_%s", tc.status, tc.body), func(t *testing.T) {
+			calls := 0
+			a.testTransport = analyzerRoundTrip(func(*http.Request) (*http.Response, error) {
+				calls++
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body + phase2Key)), Header: make(http.Header)}, nil
+			})
+			_, err := a.call(context.Background(), cfg, nil, true)
+			require.Error(t, err)
+			assert.Equal(t, tc.calls, calls)
+			assert.Equal(t, tc.want, analyzerSafeError(err))
+			assert.NotContains(t, err.Error(), phase2Key)
+			assert.NotContains(t, analyzerSafeError(err), "provider details")
+			if tc.status == 403 || tc.status == 200 {
+				assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+			} else {
+				assert.ErrorIs(t, err, ErrUnavailable)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{context.DeadlineExceeded, "upstream request timed out"},
+		{fmt.Errorf("TLS to internal-address with %s failed", phase2Key), "network or TLS connection failed"},
+	} {
+		a.testTransport = analyzerRoundTrip(func(*http.Request) (*http.Response, error) { return nil, tc.err })
+		_, err = a.call(context.Background(), cfg, nil, true)
+		require.ErrorIs(t, err, ErrUnavailable)
+		assert.Equal(t, tc.want, analyzerSafeError(err))
+		assert.NotContains(t, err.Error(), phase2Key)
+	}
+}
+
+func TestPhase2AnalyzerResponseCompatibility(t *testing.T) {
+	s, a := analyzerFixture(t, false)
+	cfg, err := s.AnalyzerConfig(context.Background())
+	require.NoError(t, err)
+	escapedKey := strings.ReplaceAll(phase2Key, "d", `\u0064`)
+	for _, tc := range []struct{ name, content, finish, tools, function, want string }{
+		{"end_turn", " \n```json\n{\"ok\":true}\n```\n ", "end_turn", "[]", "null", ""},
+		{"STOP", "```\n{\"ok\":true}\n```", "STOP", "[]", "null", ""},
+		{"normal", "{\"ok\":true}", "stop", "[]", "null", ""},
+		{"truncated", "{}", "length", "[]", "null", "upstream response truncated"},
+		{"filtered", "{}", "content_filter", "[]", "null", "upstream returned unexpected response format"},
+		{"tool finish", "{}", "tool_calls", "[]", "null", "upstream attempted forbidden tool call"},
+		{"tool payload", "{}", "stop", `[{"name":"execute"}]`, "null", "upstream attempted forbidden tool call"},
+		{"function payload", "{}", "stop", "[]", `{"name":"execute"}`, "upstream attempted forbidden tool call"},
+		{"invalid JSON", "```json\nnot json\n```", "stop", "[]", "null", "model output was not valid JSON"},
+		{"trailing JSON", "{} {}", "stop", "[]", "null", "model output was not valid JSON"},
+		{"credential value", `{"nested":[{"key":"` + phase2Key + `"}]}`, "stop", "[]", "null", "upstream response rejected by credential protection"},
+		{"unicode credential", "```json\n{\"key\":\"" + escapedKey + "\"}\n```", "END_TURN", "[]", "null", "upstream response rejected by credential protection"},
+		{"duplicate credential", `{"key":"` + escapedKey + `","key":"safe"}`, "stop", "[]", "null", "upstream response rejected by credential protection"},
+		{"credential object key", `{"` + escapedKey + `":true}`, "stop", "[]", "null", "upstream response rejected by credential protection"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a.testTransport = analyzerRoundTrip(func(*http.Request) (*http.Response, error) {
+				b, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"finish_reason": tc.finish, "message": map[string]any{"content": tc.content, "tool_calls": json.RawMessage(tc.tools), "function_call": json.RawMessage(tc.function)}}}})
+				require.NoError(t, err)
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(b))), Header: make(http.Header)}, nil
+			})
+			result, err := a.call(context.Background(), cfg, nil, true)
+			if tc.want == "" {
+				require.NoError(t, err)
+				assert.JSONEq(t, `{"ok":true}`, string(result))
+			} else {
+				require.ErrorIs(t, err, ErrAnalyzerInvalid)
+				assert.Equal(t, tc.want, analyzerSafeError(err))
+				assert.NotContains(t, err.Error(), phase2Key)
+			}
+		})
+	}
+}
+
+func TestPhase2AnalyzerEndpointCompatibility(t *testing.T) {
+	_, a := analyzerFixture(t, false)
+	for _, prefix := range []string{"", "/", "/v1", "/api/v1", "/compatible-mode/v1", "/v1beta/openai", "/api/v3", "/api/paas/v4", "/openai/v1", "/api/v3/chat/completions"} {
+		t.Run(prefix, func(t *testing.T) {
+			u, err := a.endpoint("https://analysis.example.com" + prefix)
+			require.NoError(t, err)
+			want := prefix + "/chat/completions"
+			if prefix == "" || prefix == "/" {
+				want = "/v1/chat/completions"
+			} else if strings.HasSuffix(prefix, "/chat/completions") {
+				want = prefix
+			}
+			assert.Equal(t, want, u.Path)
+		})
+	}
+	for _, tc := range []struct{ url, want string }{
+		{"http://analysis.example.com/v1", "HTTPS external endpoint required"},
+		{"https://analysis.example.com:8080/v1", "HTTPS port 443 required"},
+		{"https://localhost/v1", "recursive or local analysis endpoint"},
+		{"https://127.0.0.1/v1", "non-public analysis endpoint"},
+		{"https://analysis.example.com/api/../v1", "invalid analysis endpoint path"},
+		{"https://analysis.example.com/api/%2e%2e/v1", "invalid analysis endpoint path"},
+		{"https://analysis.example.com/api/%252e%252e/v1", "invalid analysis endpoint path"},
+		{"https://analysis.example.com/api/%2e/v1", "invalid analysis endpoint path"},
+		{"https://analysis.example.com/" + strings.Repeat("a", 250), "invalid analysis endpoint path"},
+		{"https://analysis.example.com/v1?key=secret", "HTTPS external endpoint required"},
+		{"https://analysis.example.com/v1?", "HTTPS external endpoint required"},
+		{"https://analysis.example.com/v1#", "HTTPS external endpoint required"},
+	} {
+		_, err := a.endpoint(tc.url)
+		require.ErrorIs(t, err, ErrAnalyzerInvalid)
+		assert.Equal(t, tc.want, analyzerSafeError(err))
+		assert.NotContains(t, err.Error(), tc.url)
 	}
 }

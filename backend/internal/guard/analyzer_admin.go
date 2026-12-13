@@ -33,7 +33,12 @@ func analyzerError(c *gin.Context, err error) bool {
 		return false
 	}
 	if errors.Is(err, ErrAnalyzerInvalid) {
-		response.Error(c, 400, "invalid analyzer configuration or candidate validation failed")
+		message := "invalid analyzer configuration or candidate validation failed"
+		var diagnostic *analyzerDiagnosticError
+		if errors.As(err, &diagnostic) {
+			message = analyzerSafeError(err)
+		}
+		response.Error(c, 400, message)
 		return true
 	}
 	if errors.Is(err, ErrAnalyzerBusy) {
@@ -123,7 +128,7 @@ func (a *Analyzer) configFromRequest(ctx context.Context, q analyzerConfigReques
 			host = h
 		}
 		if strings.EqualFold(strings.TrimSuffix(u.Hostname(), "."), strings.TrimSuffix(host, ".")) {
-			return cfg, ErrAnalyzerInvalid
+			return cfg, &analyzerDiagnosticError{ErrAnalyzerInvalid, "recursive or local analysis endpoint"}
 		}
 		if err = a.validateEndpoint(ctx, cfg.BaseURL); err != nil {
 			return cfg, err

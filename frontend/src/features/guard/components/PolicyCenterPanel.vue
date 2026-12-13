@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import AnalyzerPanel from './AnalyzerPanel.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Select from '@/components/common/Select.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -221,7 +220,7 @@ async function load() {
 watch(
   () => props.refreshToken,
   () => {
-    if (!draft.value) void load()
+    void candidateApproved()
   }
 )
 void load()
@@ -429,7 +428,6 @@ function remove(rule: PolicyRule) {
     <button v-if="!draft || conflict" class="btn btn-secondary" :disabled="busy" @click="load">
       {{ tr('reload') }}
     </button>
-    <AnalyzerPanel :active="props.active !== false" @approved="candidateApproved" />
     <p v-if="approvalNotice" role="status" class="rounded-xl bg-blue-50 p-4 text-blue-800 dark:bg-blue-950/30 dark:text-blue-200">{{ approvalNotice }}</p>
     <template v-if="draft && document && fullDraft">
       <section class="card p-5" data-test="global-switch-card">
