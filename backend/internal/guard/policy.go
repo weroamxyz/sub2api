@@ -80,10 +80,8 @@ type policyState struct{ cache atomic.Pointer[policyCache] }
 
 func PresetPlatformPolicy(platform, preset string) *PlatformPolicy {
 	t := PolicyThresholds{3, 600, 1800, "block", 60, 30, 90, "block", 2, 1800, 180, 1}
-	mode := "block"
 	if preset == "lenient" {
 		t = PolicyThresholds{5, 600, 900, "observe", 100, 50, 92, "block", 2, 1800, 180, 1}
-		mode = "observe"
 	}
 	if preset == "strict" {
 		t = PolicyThresholds{2, 600, 3600, "block", 30, 15, 85, "block", 1, 1800, 180, 1}
@@ -96,9 +94,9 @@ func PresetPlatformPolicy(platform, preset string) *PlatformPolicy {
 		if preset == "strict" {
 			t = PolicyThresholds{3, 600, 3600, "observe", 80, 40, 90, "observe", 1, 1800, 180, 1}
 		}
-		return &PlatformPolicy{Enabled: true, Preset: preset, Thresholds: t, Rules: []PolicyRule{}}
+		return &PlatformPolicy{Enabled: true, Preset: preset, Thresholds: t, Rules: builtinRules(platform, preset)}
 	}
-	return &PlatformPolicy{Enabled: true, Preset: preset, Thresholds: t, Rules: []PolicyRule{{RuleID: "hidden_reasoning_extraction_v1", Name: "Hidden reasoning extraction", Category: "reasoning_extraction", Mode: mode, Builtin: true, MatchType: "regex", Pattern: extraction.String(), ActionKeywords: []string{}, TargetKeywords: []string{}, MaxDistance: 60, Description: "Explicit requests for private reasoning traces"}}}
+	return &PlatformPolicy{Enabled: true, Preset: preset, Thresholds: t, Rules: builtinRules(platform, preset)}
 }
 func PresetPolicy(preset string) Policy {
 	p := Policy{Enabled: true, TrustAllAPIKeys: true, TrustedAPIKeyIDs: []int64{}, Version: 1, UpdatedAt: time.Unix(0, 0).UTC(), UpdatedBy: "system", Platforms: map[string]*PlatformPolicy{}, BenignCorpusCount: len(benignCorpus)}
@@ -223,7 +221,7 @@ func (s *Store) LoadPolicy(ctx context.Context) (Policy, error) {
 		b, _ := json.Marshal(s.policy)
 		var p Policy
 		_ = json.Unmarshal(b, &p)
-		return p, nil
+		return normalizePolicy(p), nil
 	}
 	var b []byte
 	var v int
@@ -253,8 +251,7 @@ func (s *Store) LoadPolicy(ctx context.Context) (Policy, error) {
 	p.Version = v
 	p.UpdatedAt = at
 	p.UpdatedBy = by
-	p.BenignCorpusCount = len(benignCorpus)
-	return p, nil
+	return normalizePolicy(p), nil
 }
 func (s *Store) SavePolicy(ctx context.Context, p Policy, expected int, reason, actor string) (Policy, error) {
 	p.Version = expected + 1

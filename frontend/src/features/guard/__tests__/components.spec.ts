@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   getEvent: vi.fn(),
   getEvidence: vi.fn(),
   getRuntime: vi.fn(),
+  listFingerprints: vi.fn(),
   applyGovernanceAction: vi.fn(),
 }))
 vi.mock('../api', () => ({ guardAPI: api }))
@@ -40,6 +41,7 @@ beforeEach(() => {
   api.getEvent.mockResolvedValue(detail())
   api.getEvidence.mockResolvedValue(evidence())
   api.getRuntime.mockResolvedValue(runtime())
+  api.listFingerprints.mockResolvedValue({items:[]})
 })
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
@@ -332,4 +334,45 @@ it('offers a safe evidence sample shortcut to the policy sandbox', async () => {
   expect(wrapper.emitted('sandbox')).toEqual([
     [evidence().snapshot!.request!.last_user_turn!.text_preview, 'anthropic']
   ])
+})
+
+it('governs cross-tenant fingerprints through the existing reason dialog', async () => {
+  const fp = {fingerprint_id:'fp-1', platform:'openai', category:'content_filter',status:'observed',tenant_count:1,hit_count:4,sample_excerpt:'Redacted sample only',source_event_id:'event-1',expires_at:'2026-12-27T00:00:00Z',version:2}
+  api.listFingerprints.mockResolvedValue({items:[fp]})
+  const panel = render(RuntimeGovernancePanel, {runtime:runtime(), platform:'openai'})
+  await flushPromises()
+  expect(api.listFingerprints).toHaveBeenCalledWith('openai', undefined, expect.any(AbortSignal))
+  expect(panel.get('[data-test="fingerprint-panel"]').text()).toContain('1 independent tenants')
+  await clickText('Confirm block')
+  const target = panel.emitted('action')?.[0][0]
+  expect(target).toEqual({kind:'fingerprint_block',id:'fp-1',version:2,label:fp.sample_excerpt})
+  api.applyGovernanceAction.mockResolvedValue({fingerprint_id:'fp-1',status:'blocked',version:3})
+  const dialog = render(GovernanceActionDialog, {target})
+  expect(document.querySelector<HTMLButtonElement>('[data-test="confirm-action"]')?.disabled).toBe(true)
+  const textarea = document.querySelector<HTMLTextAreaElement>('textarea')!
+  textarea.value = 'Reviewed explicit template'
+  textarea.dispatchEvent(new Event('input', {bubbles:true}))
+  await flushPromises()
+  document.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true}))
+  await flushPromises()
+  expect(api.applyGovernanceAction).toHaveBeenCalledWith('fingerprint_block','fp-1',{reason:'Reviewed explicit template',expected_version:2})
+  expect(dialog.emitted('completed')?.[0][0]).toMatchObject({fingerprint_id:'fp-1',status:'blocked'})
+  await clickText('Dismiss fingerprint')
+  expect(panel.emitted('action')?.[1][0]).toMatchObject({kind:'fingerprint_dismiss',id:'fp-1'})
+})
+it('does not show stale fingerprint results after changing platform and can retry failures', async () => {
+  let resolve: (value: unknown) => void = () => {}
+  api.listFingerprints.mockReturnValueOnce(new Promise(done => { resolve = done }))
+  const panel = render(RuntimeGovernancePanel, {runtime:runtime(), platform:'openai'})
+  api.listFingerprints.mockRejectedValueOnce(new Error('unavailable'))
+  await panel.setProps({platform:'antigravity'})
+  await flushPromises()
+  resolve({items:[{fingerprint_id:'stale',sample_excerpt:'stale sample'}]})
+  await flushPromises()
+  expect(panel.text()).not.toContain('stale sample')
+  expect(panel.get('[data-test="fingerprint-panel"] [role="alert"]').exists()).toBe(true)
+  api.listFingerprints.mockResolvedValue({items:[]})
+  await panel.get('[data-test="fingerprint-panel"] button').trigger('click')
+  await flushPromises()
+  expect(panel.find('[data-test="fingerprint-panel"] [role="alert"]').exists()).toBe(false)
 })

@@ -101,7 +101,7 @@ func TestAdminFrontendContract(t *testing.T) {
 
 	// The four policy endpoints share real handler fixtures with the frontend.
 	policy := request("policy", "GET", "policy", "", 200)
-	if policy["benign_corpus_count"] != float64(32) {
+	if policy["benign_corpus_count"] != float64(len(benignCorpus)) {
 		t.Fatal(policy)
 	}
 	draft := PresetPolicy("balanced")

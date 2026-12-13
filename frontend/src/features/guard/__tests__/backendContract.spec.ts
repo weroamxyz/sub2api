@@ -1,3 +1,4 @@
+import { applyPreset } from '../policyModel'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AxiosAdapter } from 'axios'
 import { apiClient } from '@/api/client'
@@ -66,8 +67,19 @@ describe('Guard frontend against real backend handler responses', () => {
     for (const platform of Object.values(policy.platforms)) expect(platform).toMatchObject({enabled:true,thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180}})
     expect(policy.platforms.anthropic.rules[0]?.action_keywords).toEqual([])
     expect(Object.keys(policy.platforms).sort()).toEqual(['anthropic', 'antigravity', 'openai'])
-    expect(policy.platforms.openai.rules).toEqual([])
-    expect(policy.platforms.antigravity.rules).toEqual([])
+    expect(policy.platforms.openai.rules).toHaveLength(4)
+    expect(policy.platforms.antigravity.rules).toHaveLength(4)
+    for (const platform of ['anthropic', 'openai', 'antigravity'] as const) {
+      for (const preset of ['lenient', 'balanced', 'strict'] as const) {
+        const client = applyPreset(policy.platforms[platform], preset, platform)
+        const rules = client.rules
+        expect(rules).toHaveLength(4)
+        expect(rules[1].mode).toBe('block')
+        expect(rules[2].mode).toBe('observe')
+        expect(rules[3].mode).toBe('observe')
+        if (preset === 'balanced') expect(rules).toEqual(policy.platforms[platform].rules)
+      }
+    }
     expect(policy.trust_all_api_keys).toBe(true)
     expect(policy.trusted_api_key_ids).toEqual([])
     const draft = { trust_all_api_keys: policy.trust_all_api_keys, trusted_api_key_ids:policy.trusted_api_key_ids, enabled: policy.enabled ?? true, platforms: policy.platforms } satisfies PolicyDraft

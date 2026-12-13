@@ -114,7 +114,7 @@ func (r *Runtime) PrecheckForPlatform(ctx context.Context, platform string) erro
 		if rule.Mode == "off" {
 			continue
 		}
-		if compiled.Patterns[platform+":"+rule.RuleID].MatchString(s.View.LastText) {
+		if matchesPolicyRule(rule, compiled.Patterns[platform+":"+rule.RuleID], s.View.LastText) {
 			if rule.Mode == "observe" {
 				if err := r.observeIngress(ctx, s, rule.Category, rule.RuleID, nil); err != nil {
 					return err
@@ -122,6 +122,31 @@ func (r *Runtime) PrecheckForPlatform(ctx context.Context, platform string) erro
 				continue
 			}
 			return r.deny(ctx, s, rule.Category, rule.RuleID, 400, nil)
+		}
+	}
+	// Long-lived exact refusal templates cross tenant boundaries only after
+	// corroboration or explicit administrator approval. Near matches never block.
+	if norm, hash := fingerprintText(s.View.LastText); hash != "" {
+		fingerprints, err := r.Store.blockedFingerprints(ctx)
+		if err != nil {
+			return &DeniedError{"guard_unavailable", 503, 5}
+		}
+		inputHash := SimHash(norm)
+		for _, fp := range fingerprints {
+			if fp.Platform != platform || !fp.ExpiresAt.After(time.Now()) {
+				continue
+			}
+			if fp.ExactHash == hash {
+				if err := r.Store.TouchFingerprint(ctx, fp.ID); err != nil {
+					return &DeniedError{"guard_unavailable", 503, 5}
+				}
+				return r.deny(ctx, s, "refusal_fingerprint", fp.ID, 400, nil)
+			}
+			if Similar(inputHash, uint64(fp.SimHash)) {
+				if err := r.observeIngress(ctx, s, "refusal_fingerprint_near", fp.ID, nil); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	// Only user input is compared; fixed CLI system/developer templates and tool
@@ -229,6 +254,9 @@ func similarPercent(a, b uint64, percent int) bool {
 }
 func (r *Runtime) observeIngress(ctx context.Context, s *Scope, category, rule string, parent *string) error {
 	e, _ := r.record(ctx, s, Account{}, Signal{Category: category, Reason: rule}, "ingress", rule, "observe", 200, parent)
+	if category == "refusal_fingerprint_near" {
+		e.Decision = "observe_request"
+	}
 	if err := r.Store.SaveEvent(ctx, e); err != nil {
 		return &DeniedError{"guard_unavailable", 503, 5}
 	}

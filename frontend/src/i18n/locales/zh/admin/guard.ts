@@ -211,7 +211,25 @@ export default {
       T2: 'T2 · 客户端线索',
       T3: 'T3 · 兜底身份',
     },
+    fingerprints: {
+      title: '跨租户拒答指纹',
+      hint: '单租户仅观察；至少两个独立可信租户拒答后自动拦截精确模板。近似命中仅记录，指纹保留14天。',
+      observed: '观察中',
+      blocked: '拦截中',
+      dismissed: '已忽略',
+      counts: '{tenants} 个独立租户 · {hits} 次命中',
+    },
     categories: {
+      csam: '儿童性虐待内容',
+      cbrn: '化学生物放射核风险',
+      jailbreak: '安全策略越狱',
+      refusal_fingerprint: '跨租户拒答指纹',
+      refusal_fingerprint_near: '近似拒答指纹（观察）',
+      validation_required: '需要账号验证',
+      verify_account: '需验证账号',
+      account_suspended: '账号已暂停',
+      user_disabled: '用户已停用',
+
       frontier_llm: '前沿模型',
       reasoning_extraction: '推理提取',
       cyber: '网络安全',
@@ -240,6 +258,7 @@ export default {
       egress: '出站准入',
     },
     decisions: {
+      observe_request: '观察请求',
       observe: '仅观察放行',
       block_request: '阻断请求',
       throttle: '限流',
@@ -247,6 +266,8 @@ export default {
       quarantine_account: '隔离账号',
     },
     actions: {
+      fingerprint_block: '确认拦截',
+      fingerprint_dismiss: '忽略解除',
       deny: '解冻租户',
       taint: '清除脏上下文',
       quarantine: '释放隔离账号',

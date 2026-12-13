@@ -39,6 +39,9 @@ func (h *AdminHandler) Register(g *gin.RouterGroup) {
 	g.GET("/events/:id", h.Event)
 	g.GET("/events/:id/evidence", h.Evidence)
 	g.GET("/runtime", h.Runtime)
+	g.GET("/fingerprints", h.Fingerprints)
+	g.POST("/fingerprints/:id/block", h.fingerprintAction("blocked"))
+	g.POST("/fingerprints/:id/dismiss", h.fingerprintAction("dismissed"))
 	g.POST("/denies/:id/release", h.release("deny"))
 	g.POST("/taints/:id/clear", h.release("taint"))
 	g.POST("/account-quarantines/:id/release", h.release("quarantine"))
@@ -312,7 +315,7 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 	bucketSets := map[string]map[string]bool{}
 	for _, e := range events {
 		inc("triggered", e.LogicalRequestID)
-		if e.Stage == "ingress" && e.Decision != "observe" {
+		if e.Stage == "ingress" && e.Decision != "observe" && e.Decision != "observe_request" {
 			inc("precheck", e.LogicalRequestID)
 		}
 		if e.Stage == "upstream" {
@@ -341,14 +344,14 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 			tenants[tk]["triggered_requests"] = triggered + 1
 			tenantSeen[tk][e.LogicalRequestID] = true
 		}
-		if e.Stage == "ingress" && e.Decision != "observe" && !tenantSeen[tk]["blocked:"+e.LogicalRequestID] {
+		if e.Stage == "ingress" && e.Decision != "observe" && e.Decision != "observe_request" && !tenantSeen[tk]["blocked:"+e.LogicalRequestID] {
 			blocked, _ := tenants[tk]["blocked_requests"].(int)
 			tenants[tk]["blocked_requests"] = blocked + 1
 			tenantSeen[tk]["blocked:"+e.LogicalRequestID] = true
 		}
 		ts := e.OccurredAt.UTC().Truncate(duration).Unix()
 		if buckets[ts] == nil {
-			buckets[ts] = map[string]any{"bucket_start": time.Unix(ts, 0).UTC(), "triggered_requests": 0, "precheck_blocked": 0, "upstream_refused": 0, "account_terminal": 0, "by_platform": map[string]int{"anthropic": 0, "antigravity": 0, "openai": 0}, "by_category": map[string]int{"frontier_llm": 0, "reasoning_extraction": 0, "cyber": 0, "content_filter": 0, "taint_replay": 0, "simhash_burst": 0, "tos_violation": 0, "other": 0}}
+			buckets[ts] = map[string]any{"bucket_start": time.Unix(ts, 0).UTC(), "triggered_requests": 0, "precheck_blocked": 0, "upstream_refused": 0, "account_terminal": 0, "by_platform": map[string]int{"anthropic": 0, "antigravity": 0, "openai": 0}, "by_category": map[string]int{"frontier_llm": 0, "reasoning_extraction": 0, "cyber": 0, "content_filter": 0, "taint_replay": 0, "simhash_burst": 0, "tos_violation": 0, "csam": 0, "cbrn": 0, "bio": 0, "jailbreak": 0, "refusal_fingerprint": 0, "refusal_fingerprint_near": 0, "other": 0}}
 		}
 		b := buckets[ts]
 		count := func(field string) {
@@ -363,7 +366,7 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 			}
 		}
 		count("triggered_requests")
-		if e.Stage == "ingress" && e.Decision != "observe" {
+		if e.Stage == "ingress" && e.Decision != "observe" && e.Decision != "observe_request" {
 			count("precheck_blocked")
 		}
 		if e.Stage == "upstream" {
@@ -387,7 +390,7 @@ func (h *AdminHandler) Overview(c *gin.Context) {
 		if b := buckets[ts.Unix()]; b != nil {
 			trends = append(trends, b)
 		} else {
-			trends = append(trends, gin.H{"bucket_start": ts, "triggered_requests": 0, "precheck_blocked": 0, "upstream_refused": 0, "account_terminal": 0, "by_platform": map[string]int{"anthropic": 0, "antigravity": 0, "openai": 0}, "by_category": map[string]int{"frontier_llm": 0, "reasoning_extraction": 0, "cyber": 0, "content_filter": 0, "taint_replay": 0, "simhash_burst": 0, "tos_violation": 0, "other": 0}})
+			trends = append(trends, gin.H{"bucket_start": ts, "triggered_requests": 0, "precheck_blocked": 0, "upstream_refused": 0, "account_terminal": 0, "by_platform": map[string]int{"anthropic": 0, "antigravity": 0, "openai": 0}, "by_category": map[string]int{"frontier_llm": 0, "reasoning_extraction": 0, "cyber": 0, "content_filter": 0, "taint_replay": 0, "simhash_burst": 0, "tos_violation": 0, "csam": 0, "cbrn": 0, "bio": 0, "jailbreak": 0, "refusal_fingerprint": 0, "refusal_fingerprint_near": 0, "other": 0}})
 		}
 	}
 	tops := []map[string]any{}

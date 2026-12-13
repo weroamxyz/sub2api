@@ -278,12 +278,12 @@ func (r *Runtime) Observe(ctx context.Context, a Account, status int, providerID
 		} else {
 			e.TaintID = c.ID
 		}
-		if signal.Category == "frontier_llm" || signal.Category == "reasoning_extraction" {
-			count, err := r.hit(ctx, "refusal:"+a.Platform+":"+s.Tenant.Key, s.ID)
-			e.Threshold = Threshold{thresholds.DistillWindowSeconds, count, thresholds.DistillRefusalLimit}
+		if bucket, limit := refusalTier(signal.Category, thresholds.DistillRefusalLimit); bucket != "" {
+			count, err := r.hit(ctx, bucket+":"+a.Platform+":"+s.Tenant.Key, s.ID)
+			e.Threshold = Threshold{thresholds.DistillWindowSeconds, count, limit}
 			if err != nil {
 				slog.Error("guard counter failed", "error", err)
-			} else if count >= thresholds.DistillRefusalLimit && s.Tenant.Trust != "T3" {
+			} else if count >= limit && s.Tenant.Trust != "T3" {
 				deny := c
 				deny.ID = newID()
 				deny.Kind = "deny"
@@ -296,6 +296,12 @@ func (r *Runtime) Observe(ctx context.Context, a Account, status int, providerID
 					e.EffectiveUntil = &until
 				}
 			}
+		}
+	}
+	if !signal.Terminal {
+		if err := r.Store.ObserveFingerprint(ctx, a.Platform, s.Tenant, s.View.LastText, signal.Category, e.ID); err != nil {
+			slog.Error("guard fingerprint persistence failed", "event_id", e.ID, "error", err)
+			e.ActionStatus = "partial"
 		}
 	}
 	if err := r.Store.SaveEvent(ctx, e); err != nil {
@@ -355,3 +361,18 @@ func ValidateProxy(configured bool, proxyURL string) error {
 }
 
 func (r *Runtime) logError(op string, err error) { slog.Error("guard "+op, "error", err) }
+
+// Separate severity buckets prevent incidental content filters from consuming a
+// high-risk policy budget. Unknown/null categories remain audit-only.
+func refusalTier(category string, limit int) (string, int) {
+	switch category {
+	case "csam", "cbrn", "bio":
+		return "refusal_critical", max(1, min(2, limit))
+	case "frontier_llm", "reasoning_extraction", "cyber", "jailbreak":
+		return "refusal", limit
+	case "", "other", "null":
+		return "", 0
+	default:
+		return "refusal_filter", max(limit*2, 6)
+	}
+}

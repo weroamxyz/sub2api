@@ -41,6 +41,8 @@ RUN --mount=type=cache,id=sub2api-pnpm-store,target=/root/.local/share/pnpm/stor
 # Copy only that subtree to keep the build dependency minimal.
 COPY frontend/ ./
 COPY docs/legal/ /app/docs/legal/
+# Guard presets share the same curated rule definitions as the Go runtime.
+COPY backend/internal/guard/testdata/builtin_rules.json /app/backend/internal/guard/testdata/builtin_rules.json
 RUN pnpm run build
 
 # -----------------------------------------------------------------------------

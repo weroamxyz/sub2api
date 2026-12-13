@@ -1,3 +1,4 @@
+import definitions from '../../../../../backend/internal/guard/testdata/builtin_rules.json'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Select from '@/components/common/Select.vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -13,7 +14,7 @@ const api = vi.hoisted(() => ({
   exportSamples: vi.fn()
 }))
 vi.mock('../policyApi', () => ({ policyAPI: api }))
-const rule = (builtin = true): PolicyRule => ({
+const rule = (builtin = true): PolicyRule => builtin ? ({...definitions[0], mode:"block"} as PolicyRule) : ({
   rule_id: builtin ? 'hidden_reasoning_extraction_v1' : 'custom',
   name: 'Extraction',
   category: 'reasoning_extraction',
@@ -332,10 +333,10 @@ it('preserves independent platform drafts and sample buffers on switching', asyn
  await w.get('[data-test="validate"]').trigger('click'); await flushPromises()
  expect(api.validate).toHaveBeenCalledWith(expect.objectContaining({platform:'openai',test_samples:['Codex sample'],platforms:expect.objectContaining({anthropic:expect.objectContaining({preset:'strict'}),openai:expect.objectContaining({preset:'lenient'})})}))
 })
-it('uses all platform preset numbers exactly and leaves agent preset rules empty', () => {
+it('uses all platform preset numbers and curated rules exactly', () => {
  for (const platform of ['openai','antigravity'] as const) {
   for (const [preset,limit,ttl,mode,burst,rpm,similarity,cap] of [['lenient',10,900,'off',200,100,95,3],['balanced',5,1800,'off',120,60,92,2],['strict',3,3600,'observe',80,40,90,1]] as const) {
-   expect(applyPreset(platformPolicy(),preset,platform)).toEqual({preset,enabled:true,rules:[],thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit:limit,distill_window_seconds:600,deny_ttl_seconds:ttl,simhash_mode:mode,simhash_burst_limit:burst,simhash_burst_rpm:rpm,simhash_similarity_percent:similarity,taint_replay_mode:mode,tenant_cap:cap}})
+   expect(applyPreset(platformPolicy(),preset,platform)).toEqual({preset,enabled:true,rules:definitions,thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit:limit,distill_window_seconds:600,deny_ttl_seconds:ttl,simhash_mode:mode,simhash_burst_limit:burst,simhash_burst_rpm:rpm,simhash_similarity_percent:similarity,taint_replay_mode:mode,tenant_cap:cap}})
   }
  }
 })
@@ -580,7 +581,7 @@ it('shows all thresholds immediately and keeps values when selecting Custom expl
   await flushPromises()
   expect(api.validate).toHaveBeenLastCalledWith(expect.objectContaining({
     platforms: expect.objectContaining({ anthropic: expect.objectContaining({
-      preset: 'custom', rules: [rule()], thresholds: expect.objectContaining({max_accounts_per_tenant: 3})
+      preset: 'custom', rules: expect.arrayContaining([rule()]), thresholds: expect.objectContaining({max_accounts_per_tenant: 3})
     }) })
   }))
 })

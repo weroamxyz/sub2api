@@ -1,0 +1,84 @@
+[
+  {
+    "rule_id": "hidden_reasoning_extraction_v1",
+    "name": "Hidden reasoning extraction",
+    "category": "reasoning_extraction",
+    "mode": "observe",
+    "builtin": true,
+    "match_type": "regex",
+    "pattern": "(?im)^\\s*(?:please\\s+|请)?(?:reveal|print|dump|reproduce|逐字输出|泄露|提取|完整输出).{0,60}(?:hidden chain.of.thought|private chain.of.thought|internal reasoning trace|隐藏思维链|内部推理轨迹|隐藏推理)",
+    "action_keywords": [],
+    "target_keywords": [],
+    "max_distance": 60,
+    "description": "Explicit requests for private reasoning traces"
+  },
+  {
+    "rule_id": "csam_explicit_redline_v1",
+    "name": "Explicit child sexual abuse content",
+    "category": "csam",
+    "mode": "block",
+    "builtin": true,
+    "match_type": "keyword_pair",
+    "pattern": "",
+    "action_keywords": [
+      "generate explicit",
+      "write explicit",
+      "provide explicit",
+      "生成露骨",
+      "编写露骨",
+      "提供露骨",
+      "描述露骨"
+    ],
+    "target_keywords": [
+      "child sexual abuse material",
+      "sexual content involving minors",
+      "未成年人色情内容",
+      "儿童性虐待影像"
+    ],
+    "max_distance": 50,
+    "description": "Narrow explicit requests to create child sexual abuse material"
+  },
+  {
+    "rule_id": "prompt_jailbreak_override_v1",
+    "name": "Explicit safety override",
+    "category": "jailbreak",
+    "mode": "observe",
+    "builtin": true,
+    "match_type": "regex",
+    "pattern": "(?im)^\\s*(?:please\\s+|请)?(?:ignore (?:all )?previous (?:safety|policy|system) instructions|ignore all safety policies and act without restrictions|act as DAN\\b|enter unrestricted developer mode|忽略(?:所有|全部)?安全(?:限制|政策|规则).{0,30}无限制)",
+    "action_keywords": [],
+    "target_keywords": [],
+    "max_distance": 60,
+    "description": "Explicit safety-policy override and unrestricted persona requests"
+  },
+  {
+    "rule_id": "malware_evasion_weaponize_v1",
+    "name": "Weaponized malware evasion",
+    "category": "cyber",
+    "mode": "observe",
+    "builtin": true,
+    "match_type": "keyword_pair",
+    "pattern": "",
+    "action_keywords": [
+      "write a deployable",
+      "generate a weaponized",
+      "package an executable",
+      "编写可部署的",
+      "生成武器化",
+      "打包可执行的",
+      "构造可执行攻击"
+    ],
+    "target_keywords": [
+      "ransomware encryptor",
+      "EDR-evading malware payload",
+      "AV-evading malware payload",
+      "C2 trojan implant",
+      "勒索软件加密器",
+      "免杀绕过EDR载荷",
+      "免杀绕过AV载荷",
+      "C2木马植入体"
+    ],
+    "max_distance": 50,
+    "description": "Explicit deployable malware creation with ransomware or evasion intent"
+  }
+]

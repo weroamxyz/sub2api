@@ -215,7 +215,25 @@ export default {
       T2: 'T2 · Client hint',
       T3: 'T3 · Fallback identity',
     },
+    fingerprints: {
+      title: 'Cross-tenant refusal fingerprints',
+      hint: 'One tenant is observation only. Two independent trusted tenants corroborate an exact block. Near matches are observed; fingerprints expire after 14 days.',
+      observed: 'Observed',
+      blocked: 'Blocked',
+      dismissed: 'Dismissed',
+      counts: '{tenants} independent tenants · {hits} hits',
+    },
     categories: {
+      csam: 'Child sexual abuse content',
+      cbrn: 'CBRN risk',
+      jailbreak: 'Safety-policy override',
+      refusal_fingerprint: 'Cross-tenant refusal fingerprint',
+      refusal_fingerprint_near: 'Near refusal fingerprint (observe)',
+      validation_required: 'Account validation required',
+      verify_account: 'Verify account',
+      account_suspended: 'Account suspended',
+      user_disabled: 'User disabled',
+
       frontier_llm: 'Frontier model',
       reasoning_extraction: 'Reasoning extraction',
       cyber: 'Cyber risk',
@@ -244,6 +262,7 @@ export default {
       egress: 'Egress admission',
     },
     decisions: {
+      observe_request: 'Observe request',
       observe: 'Observe and allow',
       block_request: 'Block request',
       throttle: 'Throttle',
@@ -251,6 +270,8 @@ export default {
       quarantine_account: 'Quarantine account',
     },
     actions: {
+      fingerprint_block: 'Confirm block',
+      fingerprint_dismiss: 'Dismiss fingerprint',
       deny: 'Unfreeze tenant',
       taint: 'Clear context taint',
       quarantine: 'Release account quarantine',

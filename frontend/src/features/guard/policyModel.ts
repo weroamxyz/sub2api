@@ -1,3 +1,4 @@
+import builtinDefinitions from "../../../../backend/internal/guard/testdata/builtin_rules.json"
 import type { PolicyDraft, PolicyPreset, PolicyRule, PlatformPolicy, GuardPlatform } from './policyTypes'
 export const clonePlatform = (value: PlatformPolicy): PlatformPolicy =>
   JSON.parse(
@@ -47,7 +48,7 @@ export function applyPreset(
   if (platform !== 'anthropic') {
     const [limit, ttl, cap, burst, rpm, similarity] = preset === 'lenient' ? [10,900,3,200,100,95] : preset === 'balanced' ? [5,1800,2,120,60,92] : [3,3600,1,80,40,90]
     next.preset = preset
-    next.rules = []
+    next.rules = presetRules(next.rules, platform, preset)
     Object.assign(next.thresholds, {
       max_accounts_per_tenant: 1,
       idle_ttl_seconds: 1800,
@@ -79,17 +80,7 @@ export function applyPreset(
     simhash_burst_rpm: rpm,
     simhash_similarity_percent: similarity
   })
-  next.rules = next.rules.map((rule) =>
-    rule.builtin
-      ? {
-          ...rule,
-          mode:
-            preset === 'lenient'
-              ? 'observe'
-              : 'block'
-        }
-      : rule
-  )
+  next.rules = presetRules(next.rules, platform, preset)
   return next
 }
 function importPlatformPack(text: string, draft: PlatformPolicy, observe: boolean): PlatformPolicy {
@@ -234,4 +225,10 @@ export function importPolicyPack(text: string, draft: PolicyDraft, observe: bool
     next.platforms[selected] = apply(pack, selected)
   }
   return next
+}
+
+function presetRules(existing: PolicyRule[], platform: GuardPlatform, preset: PolicyPreset): PolicyRule[] {
+ const rules = JSON.parse(JSON.stringify(builtinDefinitions)) as PolicyRule[]
+ if (platform === 'anthropic' && preset !== 'lenient') rules[0].mode = 'block'
+ return [...rules, ...existing.filter(rule => !rule.builtin && !rules.some(seed => seed.rule_id === rule.rule_id))]
 }

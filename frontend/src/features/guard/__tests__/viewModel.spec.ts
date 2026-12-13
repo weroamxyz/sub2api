@@ -19,7 +19,7 @@ import { now, overview, runtime } from './fixtures'
 describe('Guard view model', () => {
   it('offers the stages, decisions and extended categories emitted by the backend', () => {
     expect(STAGES).toEqual(['ingress', 'upstream', 'terminal', 'lease', 'egress'])
-    expect(DECISIONS).toEqual(['observe', 'block_request', 'throttle', 'quarantine_tenant', 'quarantine_account'])
+    expect(DECISIONS).toEqual(['observe', 'observe_request', 'block_request', 'throttle', 'quarantine_tenant', 'quarantine_account'])
     expect(CATEGORIES).toEqual(expect.arrayContaining([
       'cryptanalysis', 'bio', 'general_harms', 'null', 'lease_busy',
       'tenant_frozen', 'account_on_hold', 'organization_disabled', 'account_deactivated',
@@ -85,7 +85,7 @@ describe('Guard view model', () => {
     const datasets = trendDatasets(overview().trends, (key) => key)
     expect(datasets.find((item) => item.label === 'frontier_llm')?.data).toEqual([2])
     expect(datasets.find((item) => item.label === 'other')?.data).toEqual([0])
-    expect(datasets).toHaveLength(8)
+    expect(datasets).toHaveLength(14)
   })
   it.each([
     ['deny', 'deny-1', 4],

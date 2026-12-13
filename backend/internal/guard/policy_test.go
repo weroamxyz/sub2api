@@ -105,7 +105,7 @@ func policyCall(t *testing.T, g *gin.Engine, method, path string, body any) (int
 func TestPolicyAdminContractValidationCASAndExport(t *testing.T) {
 	r, g := policyEngine(t)
 	status, out := policyCall(t, g, "GET", "/policy", nil)
-	if status != 200 || contractValue[map[string]any](t, out["data"])["benign_corpus_count"] != float64(32) {
+	if status != 200 || contractValue[map[string]any](t, out["data"])["benign_corpus_count"] != float64(len(benignCorpus)) {
 		t.Fatal(out)
 	}
 	p := PresetPolicy("balanced")
@@ -130,7 +130,7 @@ func TestPolicyAdminContractValidationCASAndExport(t *testing.T) {
 		t.Fatal(status)
 	}
 	c, err := r.currentPolicy(context.Background())
-	if err != nil || c.Policy.Platforms["anthropic"].Rules[1].Mode != "observe" {
+	if err != nil || c.Policy.Platforms["anthropic"].Rules[len(c.Policy.Platforms["anthropic"].Rules)-1].Mode != "observe" {
 		t.Fatal(c, err)
 	}
 	ctx, s := scopeFor(r, "export", "sk-ant-secret12345678901234567890 /Users/alice/project")
@@ -299,7 +299,7 @@ func TestPolicyAdminRejectsInvalidRegexAndReason(t *testing.T) {
 	}
 }
 
-func TestLegacyStoredPolicyMigratesOnlyClaude(t *testing.T) {
+func TestLegacyStoredPolicyPreservesClaudeSettingsAndSeedsPlatforms(t *testing.T) {
 	db, m, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
@@ -314,7 +314,7 @@ func TestLegacyStoredPolicyMigratesOnlyClaude(t *testing.T) {
 	}
 	for _, platform := range []string{"openai", "antigravity"} {
 		pp := p.Platforms[platform]
-		if pp.Preset != "balanced" || len(pp.Rules) != 0 || pp.Thresholds.TaintReplayMode != "off" {
+		if pp.Preset != "balanced" || len(pp.Rules) != 4 || pp.Thresholds.TaintReplayMode != "off" {
 			t.Fatal(platform, pp)
 		}
 	}

@@ -16,6 +16,12 @@ export const TREND_CATEGORIES = [
   'reasoning_extraction',
   'cyber',
   'content_filter',
+  'csam',
+  'cbrn',
+  'bio',
+  'jailbreak',
+  'refusal_fingerprint',
+  'refusal_fingerprint_near',
   'taint_replay',
   'simhash_burst',
   'tos_violation',
@@ -24,7 +30,6 @@ export const TREND_CATEGORIES = [
 export const CATEGORIES = [
   ...TREND_CATEGORIES,
   'cryptanalysis',
-  'bio',
   'general_harms',
   'null',
   'account_on_hold',
@@ -34,9 +39,13 @@ export const CATEGORIES = [
   'lease_busy',
   'account_quarantined',
   'guard_unavailable',
+  'validation_required',
+  'verify_account',
+  'account_suspended',
+  'user_disabled',
 ] as const
 export const STAGES = ['ingress', 'upstream', 'terminal', 'lease', 'egress'] as const
-export const DECISIONS = ['observe', 'block_request', 'throttle', 'quarantine_tenant', 'quarantine_account'] as const
+export const DECISIONS = ['observe', 'observe_request', 'block_request', 'throttle', 'quarantine_tenant', 'quarantine_account'] as const
 export const KPI_KEYS: (keyof KPIs)[] = [
   'evaluated_requests',
   'triggered_requests',
@@ -129,7 +138,7 @@ export function trendDatasets(buckets: TrendBucket[], label: (category: string) 
   const colors = ['#8b5cf6', '#6366f1', '#ef4444', '#f59e0b', '#06b6d4', '#ec4899', '#f97316', '#64748b']
   return TREND_CATEGORIES.map((category, index) => ({
     label: label(category),
-    backgroundColor: colors[index],
+    backgroundColor: colors[index % colors.length],
     data: buckets.map((bucket) => bucket.by_category?.[category] ?? 0),
     borderRadius: 2,
   }))

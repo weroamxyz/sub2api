@@ -16,15 +16,20 @@ var ErrConflict = errors.New("control version conflict")
 var ErrNotFound = errors.New("guard record not found")
 
 type Store struct {
-	DB       *sql.DB
-	policy   *Policy
-	mu       sync.RWMutex
-	events   map[string]Event
-	controls map[string]Control
+	DB                    *sql.DB
+	fingerprints          map[string]RefusalFingerprint
+	fingerprintMu         sync.Mutex
+	fingerprintChecked    time.Time
+	fingerprintGeneration uint64
+	fingerprintCache      []RefusalFingerprint
+	policy                *Policy
+	mu                    sync.RWMutex
+	events                map[string]Event
+	controls              map[string]Control
 }
 
 func NewStore(db *sql.DB) *Store {
-	return &Store{DB: db, events: map[string]Event{}, controls: map[string]Control{}}
+	return &Store{DB: db, events: map[string]Event{}, controls: map[string]Control{}, fingerprints: map[string]RefusalFingerprint{}}
 }
 func (s *Store) SaveEvent(ctx context.Context, e Event) error {
 	if s.DB == nil {
@@ -292,6 +297,9 @@ func (s *Store) Audit(ctx context.Context, actor, action, id, reason string) err
 // Prune removes previews earlier than event metadata. Never retain request bodies
 // on successful requests. This is called periodically by the runtime.
 func (s *Store) Prune(ctx context.Context) error {
+	if err := s.pruneFingerprints(ctx); err != nil {
+		return err
+	}
 	if s.DB == nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()

@@ -122,7 +122,7 @@ func TestPlatformPresetsAndCrossPlatformValidation(t *testing.T) {
 	for _, platform := range []string{"openai", "antigravity"} {
 		for _, preset := range []string{"lenient", "balanced", "strict"} {
 			p := PresetPlatformPolicy(platform, preset)
-			if len(p.Rules) != 0 {
+			if len(p.Rules) != 4 {
 				t.Fatal(p)
 			}
 			if preset != "strict" && (p.Thresholds.SimhashMode != "off" || p.Thresholds.TaintReplayMode != "off") {

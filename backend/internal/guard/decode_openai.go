@@ -44,11 +44,27 @@ func terminalSignal(v any) *Signal {
 		switch x := v.(type) {
 		case map[string]any:
 			for k, v := range x {
+				value := strings.ToLower(text(v))
 				if k == "reason" || k == "code" || k == "type" || k == "message" {
-					s := strings.ToLower(text(v))
 					for _, code := range []string{"tos_violation", "account_on_hold", "organization_disabled", "organization disabled", "account_deactivated"} {
-						if s == code || (k == "message" && strings.Contains(s, code)) {
+						if value == code || (k == "message" && strings.Contains(value, code)) {
 							found = strings.ReplaceAll(code, " ", "_")
+						}
+					}
+				}
+				if k == "reason" || k == "code" || k == "type" {
+					for _, code := range []string{"validation_required", "verify_account", "account_suspended", "user_disabled"} {
+						if value == code {
+							found = code
+						}
+					}
+				}
+				if k == "message" {
+					for _, phrase := range []struct{ text, category string }{
+						{"validation_required", "validation_required"}, {"verify your account", "verify_account"}, {"account has been suspended", "account_suspended"}, {"account_suspended", "account_suspended"}, {"user_disabled", "user_disabled"},
+					} {
+						if strings.Contains(value, phrase.text) {
+							found = phrase.category
 						}
 					}
 				}

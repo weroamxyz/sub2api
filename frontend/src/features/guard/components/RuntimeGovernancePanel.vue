@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { ref, watch, onBeforeUnmount } from 'vue'
+import { guardAPI } from '../api'
 import { useI18n } from 'vue-i18n'
-import type { ActionTarget, Runtime } from '../types'
+import type { ActionTarget, Runtime, RefusalFingerprint } from '../types'
 import { categoryClass, formatTime, resolveAction } from '../viewModel'
 import TenantBadge from './TenantBadge.vue'
 const props = defineProps<{ runtime: Runtime; platform?: string }>()
@@ -9,6 +11,28 @@ const { t, te, locale } = useI18n()
 function action(kind: ActionTarget['kind'], id: string) {
   const target = resolveAction(props.runtime, kind, id)
   if (target) emit('action', target)
+}
+const fingerprints = ref<RefusalFingerprint[]>([])
+const fingerprintLoading = ref(false)
+const fingerprintError = ref(false)
+let fingerprintRequest: AbortController | undefined
+async function loadFingerprints() {
+ fingerprintRequest?.abort()
+ const controller = new AbortController()
+ fingerprintRequest = controller
+ fingerprintLoading.value = true
+ fingerprintError.value = false
+ fingerprints.value = []
+ try {
+  const data = await guardAPI.listFingerprints(props.platform || undefined, undefined, controller.signal)
+  if (!controller.signal.aborted) fingerprints.value = data.items
+ } catch { if (!controller.signal.aborted) fingerprintError.value = true }
+ finally { if (!controller.signal.aborted) fingerprintLoading.value = false }
+}
+watch(() => [props.platform, props.runtime], () => { void loadFingerprints() }, {immediate:true})
+onBeforeUnmount(() => fingerprintRequest?.abort())
+function fingerprintAction(fp: RefusalFingerprint, kind: 'fingerprint_block' | 'fingerprint_dismiss') {
+ emit('action', {kind, id:fp.fingerprint_id, version:fp.version, label:fp.sample_excerpt})
 }
 const category = (value: string) =>
   te(`admin.guard.categories.${value}`) ? t(`admin.guard.categories.${value}`) : value
@@ -211,6 +235,28 @@ const category = (value: string) =>
       >
         {{ t('admin.guard.empty') }}
       </p>
+    </section>
+    <section class="card p-5" data-test="fingerprint-panel" :aria-busy="fingerprintLoading">
+      <h3 class="font-semibold">{{ t('admin.guard.fingerprints.title') }}</h3>
+      <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.guard.fingerprints.hint') }}</p>
+      <p v-if="fingerprintLoading" role="status" class="mt-3">{{ t('admin.guard.loading') }}</p>
+      <div v-else-if="fingerprintError" role="alert" class="mt-3 text-red-600 dark:text-red-300">
+        {{ t('admin.guard.loadFailed') }}
+        <button class="btn btn-secondary btn-sm ml-2" @click="loadFingerprints">{{ t('admin.guard.retry') }}</button>
+      </div>
+      <ul v-else class="divide-y divide-gray-100 dark:divide-dark-700">
+        <li v-for="fp in fingerprints" :key="fp.fingerprint_id" class="space-y-2 py-4">
+          <p class="text-xs">{{ fp.platform }} · {{ category(fp.category) }} · {{ t(`admin.guard.fingerprints.${fp.status}`) }}</p>
+          <p class="whitespace-pre-wrap break-words">{{ fp.sample_excerpt }}</p>
+          <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.guard.fingerprints.counts', {tenants:fp.tenant_count, hits:fp.hit_count}) }} · {{ t('admin.guard.expires') }}: {{ formatTime(fp.expires_at, locale) }}</p>
+          <div class="flex flex-wrap gap-2">
+            <button v-if="fp.source_event_id" class="text-primary-600 underline dark:text-primary-400" @click="emit('view', fp.source_event_id)">{{ t('admin.guard.sourceEvent') }}</button>
+            <button class="btn btn-secondary btn-sm" :disabled="fp.status === 'blocked'" @click="fingerprintAction(fp, 'fingerprint_block')">{{ t('admin.guard.actions.fingerprint_block') }}</button>
+            <button class="btn btn-secondary btn-sm" :disabled="fp.status === 'dismissed'" @click="fingerprintAction(fp, 'fingerprint_dismiss')">{{ t('admin.guard.actions.fingerprint_dismiss') }}</button>
+          </div>
+        </li>
+      </ul>
+      <p v-if="!fingerprintLoading && !fingerprintError && !fingerprints.length" class="mt-3 text-gray-500 dark:text-gray-400">{{ t('admin.guard.empty') }}</p>
     </section>
   </div>
 </template>

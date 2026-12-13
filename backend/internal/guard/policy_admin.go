@@ -57,7 +57,7 @@ func (q policyRequest) policy() Policy {
 		}
 	}
 
-	return p
+	return normalizePolicy(p)
 }
 func matchPolicy(c *compiledPolicy, s string, selected ...string) []string {
 	platform := "anthropic"
@@ -70,7 +70,7 @@ func matchPolicy(c *compiledPolicy, s string, selected ...string) []string {
 	}
 	out := []string{}
 	for _, r := range pp.Rules {
-		if r.Mode != "off" && c.Patterns[platform+":"+r.RuleID] != nil && c.Patterns[platform+":"+r.RuleID].MatchString(s) {
+		if r.Mode != "off" && matchesPolicyRule(r, c.Patterns[platform+":"+r.RuleID], s) {
 			out = append(out, r.RuleID)
 		}
 	}
@@ -94,7 +94,7 @@ func validatePolicy(p Policy, samples []string, selected ...string) (*compiledPo
 				continue
 			}
 			for _, s := range benignCorpus {
-				if re.MatchString(s) {
+				if matchesPolicyRule(r, re, s) {
 					conflicts = append(conflicts, gin.H{"platform": name, "rule_id": r.RuleID, "rule_name": r.Name, "mode": r.Mode, "sample": s})
 				}
 			}

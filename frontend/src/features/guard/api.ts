@@ -7,6 +7,7 @@ import type {
   EventDetail,
   Evidence,
   Runtime,
+  RefusalFingerprint,
   ActionKind,
   ActionPayload,
   ActionResult,
@@ -35,6 +36,10 @@ export async function applyGovernanceAction(
   id: string,
   payload: ActionPayload
 ): Promise<ActionResult> {
+  if (kind === 'fingerprint_block' || kind === 'fingerprint_dismiss') {
+    const verb = kind === 'fingerprint_block' ? 'block' : 'dismiss'
+    return (await apiClient.post<ActionResult>(`${basePath}/fingerprints/${encodeURIComponent(id)}/${verb}`, payload)).data
+  }
   const paths = { deny: 'denies', taint: 'taints', quarantine: 'account-quarantines' }
   const verb = kind === 'taint' ? 'clear' : 'release'
   return (
@@ -44,7 +49,11 @@ export async function applyGovernanceAction(
     )
   ).data
 }
+export async function listFingerprints(platform?: string, status?: string, signal?: AbortSignal): Promise<{items: RefusalFingerprint[]}> {
+ return (await apiClient.get<{items: RefusalFingerprint[]}>(`${basePath}/fingerprints`, {params:{platform,status},signal})).data
+}
 export const guardAPI = {
+  listFingerprints,
   getOverview,
   listRequests,
   getEvent,
