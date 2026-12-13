@@ -228,3 +228,45 @@ func TestGuardDeniedRealWebSocketHandler(t *testing.T) {
 	}
 	require.Empty(t, upstream.calls())
 }
+
+func TestGuardDeniedCommittedSSE(t *testing.T) {
+	for _, path := range []string{"/v1/responses", "/openai/v1/responses", "/v1/messages"} {
+		for _, contentType := range []string{"text/event-stream; charset=utf-8", "Text/Event-Stream; charset=utf-8"} {
+			t.Run(path+"/"+contentType, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				ctx := context.WithValue(context.Background(), ctxkey.RequestID, "guard-stream-123")
+				c.Request = httptest.NewRequest(http.MethodPost, path, nil).WithContext(ctx)
+				c.Header("Content-Type", contentType)
+				c.Writer.WriteHeaderNow()
+				c.Writer.Flush()
+				require.True(t, c.Writer.Written())
+				denied := &guard.DeniedError{Category: "tenant_frozen", Status: 429, RetryAfter: 30}
+				err := fmt.Errorf("slot admission: %w", denied)
+				if strings.HasSuffix(path, "responses") {
+					(&OpenAIGatewayHandler{}).handleConcurrencyError(c, err, "account", true)
+				} else {
+					(&GatewayHandler{}).handleConcurrencyError(c, err, "account", true)
+				}
+				require.Equal(t, http.StatusOK, rec.Code, "committed SSE retains its HTTP status")
+				require.True(t, c.IsAborted())
+				require.False(t, isOpsRoutingCapacityLimited(c))
+				if strings.HasSuffix(path, "responses") {
+					require.NotContains(t, rec.Body.String(), "event:error")
+					require.NotContains(t, rec.Body.String(), "event: error")
+					response, policyError := parseResponsesFailedSSE(t, rec.Body.String())
+					require.Equal(t, "resp_guardstream123", response["id"])
+					require.Equal(t, "guard_policy", policyError["code"])
+					require.Equal(t, denied.Error(), policyError["message"])
+				} else {
+					require.NotContains(t, rec.Body.String(), "response.failed")
+					require.Contains(t, strings.ReplaceAll(rec.Body.String(), "event: ", "event:"), "event:error\n")
+					_, payload, ok := strings.Cut(rec.Body.String(), "data:")
+					require.True(t, ok)
+					require.Equal(t, "guard_policy", gjson.Get(payload, "error.type").String())
+					require.Equal(t, denied.Error(), gjson.Get(payload, "error.message").String())
+				}
+			})
+		}
+	}
+}

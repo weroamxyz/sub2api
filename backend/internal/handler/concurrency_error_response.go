@@ -58,9 +58,13 @@ func handleGuardDeniedError(c *gin.Context, err error) bool {
 		c.Header("Retry-After", strconv.Itoa(denied.RetryAfter))
 	}
 	payload := guardDeniedPayload(c, denied)
-	if c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
-		c.SSEvent("error", payload)
-		c.Writer.Flush()
+	if c.Writer.Written() && strings.HasPrefix(strings.ToLower(c.Writer.Header().Get("Content-Type")), "text/event-stream") {
+		if inboundIsResponses(c) {
+			writeResponsesFailedSSE(c, "guard_policy", "", denied.Error())
+		} else {
+			c.SSEvent("error", payload)
+			c.Writer.Flush()
+		}
 		c.Abort()
 		return true
 	}

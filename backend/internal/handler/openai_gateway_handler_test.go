@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
@@ -1796,6 +1797,13 @@ func TestShouldReportOpenAIWSProxyAccountFailure(t *testing.T) {
 		require.ErrorAs(t, err, &closeErr)
 		require.Equal(t, coderws.StatusPolicyViolation, closeErr.StatusCode())
 		require.Equal(t, "model switch requires reconnect", closeErr.Reason())
+	})
+
+	t.Run("guard policy denial does not penalize account", func(t *testing.T) {
+		denied := &guard.DeniedError{Category: "tenant_frozen", Status: 429, RetryAfter: 30}
+		require.False(t, shouldReportOpenAIWSProxyAccountFailure(denied))
+		closeErr := service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, denied.Error(), denied)
+		require.False(t, shouldReportOpenAIWSProxyAccountFailure(fmt.Errorf("wrapped ingress turn: %w", closeErr)))
 	})
 
 	t.Run("upstream policy violation still penalizes account", func(t *testing.T) {
