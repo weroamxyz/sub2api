@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import Select from '@/components/common/Select.vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en/admin/guard'
@@ -66,10 +67,12 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   vi.restoreAllMocks()
+  document.body.innerHTML = ''
 })
 async function render(sample = '') {
   wrapper = mount(Panel, {
     props: { sample },
+    attachTo: document.body,
     global: {
       plugins: [
         createI18n({
@@ -88,6 +91,13 @@ async function click(w: VueWrapper, label: string) {
     .findAll('button')
     .find((b) => b.text() === label)!
     .trigger('click')
+  await flushPromises()
+}
+async function choosePreset(w: VueWrapper, label: string) {
+  await w.get('[data-test="preset-select"] button').trigger('click')
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent?.trim() === label)
+  expect(option, `preset ${label}`).toBeTruthy()
+  option!.click()
   await flushPromises()
 }
 it('applies all preset refusal and concurrency limits without changing source', () => {
@@ -149,7 +159,7 @@ it('requires validation and reason, sends current version, invalidates after edi
   )
   await w.get('[data-test="validate"]').trigger('click')
   await flushPromises()
-  await w.get('[data-test="preset-strict"]').trigger('click')
+  await choosePreset(w, 'Strict')
   expect(w.find('[data-test="validation"]').exists()).toBe(false)
 })
 it('blocks activation on benign conflicts and displays samples as text', async () => {
@@ -204,6 +214,7 @@ it('adds keyword blocks with 80 distance; builtin rules cannot be deleted', asyn
   await w.get('form').trigger('submit')
   await flushPromises()
   expect(w.text()).toContain('Custom blocks')
+  expect(w.get('[data-test="preset-select"] button').text()).toBe('Custom')
   await click(w, 'Delete')
   expect(w.text()).not.toContain('Custom blocks')
 })
@@ -291,16 +302,16 @@ it('updates sandbox text from evidence and supports advanced regex drafts', asyn
 
 it('preserves independent platform drafts and sample buffers on switching', async () => {
  const w = await render('Claude sample')
- await w.get('[data-test="preset-strict"]').trigger('click')
+ await choosePreset(w, 'Strict')
  await w.get('[data-test="platform-openai"]').trigger('click')
  expect(w.text()).toContain('Local text and burst blocking are off by default')
- await w.get('[data-test="preset-lenient"]').trigger('click')
+ await choosePreset(w, 'Lenient')
  await w.get('[aria-label="Test samples (one per line)"]').setValue('Codex sample')
  await w.get('[data-test="platform-anthropic"]').trigger('click')
- expect(w.get('[data-test="preset-strict"]').attributes('aria-pressed')).toBe('true')
+ expect(w.get('[data-test="preset-select"] button').text()).toBe('Strict')
  expect(w.get('[aria-label="Test samples (one per line)"]').element).toHaveProperty('value','Claude sample')
  await w.get('[data-test="platform-openai"]').trigger('click')
- expect(w.get('[data-test="preset-lenient"]').attributes('aria-pressed')).toBe('true')
+ expect(w.get('[data-test="preset-select"] button').text()).toBe('Lenient')
  await w.get('[data-test="validate"]').trigger('click'); await flushPromises()
  expect(api.validate).toHaveBeenCalledWith(expect.objectContaining({platform:'openai',test_samples:['Codex sample'],platforms:expect.objectContaining({anthropic:expect.objectContaining({preset:'strict'}),openai:expect.objectContaining({preset:'lenient'})})}))
 })
@@ -324,7 +335,7 @@ it('imports a full platform pack or selected platform only without changing neig
 it('selects the evidence platform before filling its sandbox, and exports selected or all', async () => {
  const w = await render()
  await w.setProps({samplePlatform:'antigravity',sample:'Google evidence'})
- expect(w.get('[data-test="platform-antigravity"]').attributes('aria-pressed')).toBe('true')
+ expect(w.get('[data-test="platform-antigravity"]').attributes('aria-selected')).toBe('true')
  expect(w.get('[aria-label="Test samples (one per line)"]').element).toHaveProperty('value','Google evidence')
  api.exportSamples.mockRejectedValue(new Error('offline'))
  await click(w,'Export redacted samples for AI tuning')
@@ -361,7 +372,7 @@ it('saves global shutdown directly with a reason even after benign conflicts', a
  api.validate.mockResolvedValue({...valid(), can_activate_block:false,benign_conflicts:[{platform:'anthropic',rule_id:'x',rule_name:'x',mode:'block',sample:'benign'}]})
  const w=await render()
  await w.get('[data-test="validate"]').trigger('click'); await flushPromises()
- await w.get('[data-test="global-switch"]').setValue(false)
+ await w.get('[data-test="global-switch"]').trigger('click')
  expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
  await w.get('[data-test="quick-reason"]').trigger('click')
  expect(w.get('[data-test="save"]').attributes('disabled')).toBeUndefined()
@@ -372,7 +383,7 @@ it('saves global shutdown directly with a reason even after benign conflicts', a
 it('disables only Codex and saves without validation while preserving other platform flags', async () => {
  const w=await render()
  await w.get('[data-test="platform-openai"]').trigger('click')
- await w.get('[data-test="platform-switch"]').setValue(false)
+ await w.get('[data-test="platform-switch"]').trigger('click')
  expect(w.get('[data-test="platform-openai"]').text()).toContain('Off · original passthrough')
  await w.get('[data-test="quick-reason"]').trigger('click')
  await w.get('[data-test="save"]').trigger('click'); await flushPromises()
@@ -389,9 +400,9 @@ it('does not let a disabled neighbour bypass validation for new active policy ch
 })
 it('requires validation again after re-enabling global Guard', async () => {
  const w=await render()
- await w.get('[data-test="global-switch"]').setValue(false)
+ await w.get('[data-test="global-switch"]').trigger('click')
  await w.get('[data-test="quick-reason"]').trigger('click')
- await w.get('[data-test="global-switch"]').setValue(true)
+ await w.get('[data-test="global-switch"]').trigger('click')
  expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
 })
 it('rejects invalid lease values and imports, accepts boundaries and explicit shutdown packs', () => {
@@ -443,9 +454,9 @@ it('defaults legacy and imported trust fields and rejects invalid key IDs', () =
 })
 it('switches tenant trust modes, validates IDs and sends hot policy payloads', async () => {
  const w=await render()
- expect((w.get('[data-test="trust-all-keys"]').element as HTMLInputElement).checked).toBe(true)
+ expect(w.get('[data-test="trust-all-keys"]').attributes('aria-checked')).toBe('true')
  expect(w.find('[data-test="trusted-key-ids"]').exists()).toBe(false)
- await w.get('[data-test="trust-all-keys"]').setValue(false)
+ await w.get('[data-test="trust-all-keys"]').trigger('click')
  await w.get('[data-test="trusted-key-ids"]').setValue('5, 1, 5')
  await flushPromises()
  await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('trusted gateway review')
@@ -453,13 +464,13 @@ it('switches tenant trust modes, validates IDs and sends hot policy payloads', a
  expect(api.validate).toHaveBeenLastCalledWith(expect.objectContaining({trust_all_api_keys:false,trusted_api_key_ids:[1,5]}))
  await w.get('[data-test="save"]').trigger('click');await flushPromises()
  expect(api.save).toHaveBeenLastCalledWith(expect.objectContaining({trust_all_api_keys:false,trusted_api_key_ids:[1,5]}))
- await w.get('[data-test="trust-all-keys"]').setValue(false)
+ await w.get('[data-test="trust-all-keys"]').trigger('click')
  await w.get('[data-test="trusted-key-ids"]').setValue('0, 2')
- await w.get('[data-test="global-switch"]').setValue(false)
+ await w.get('[data-test="global-switch"]').trigger('click')
  await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('emergency shutdown')
  expect(w.get('[data-test="trusted-key-ids"]').attributes('aria-invalid')).toBe('true')
  expect(w.get('[data-test="save"]').attributes()).toHaveProperty('disabled')
- await w.get('[data-test="trust-all-keys"]').setValue(true)
+ await w.get('[data-test="trust-all-keys"]').trigger('click')
  await flushPromises()
  expect(w.find('#guard-key-ids-error').exists()).toBe(false)
  expect(w.get('[data-test="save"]').attributes()).not.toHaveProperty('disabled')
@@ -502,4 +513,105 @@ it('keeps shutdown save disabled for an explicit invalid account limit', async (
  await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('emergency shutdown')
  expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
  expect(api.save).not.toHaveBeenCalled()
+})
+
+
+it('links platform tabs to the current panel and supports Arrow, Home and End navigation', async () => {
+  const w = await render()
+  expect(w.get('[role="tablist"]').attributes('aria-label')).toBe('Platform configuration')
+  expect(w.findAll('[role="tab"]')).toHaveLength(3)
+  for (const tab of w.findAll('[role="tab"]')) expect(document.getElementById(tab.attributes('aria-controls')!)).toBe(w.get('[role="tabpanel"]').element)
+  expect(w.findAll('[role="tab"] svg')).toHaveLength(3)
+  for (const [from, key, to] of [
+    ['anthropic', 'ArrowRight', 'openai'],
+    ['openai', 'End', 'antigravity'],
+    ['antigravity', 'ArrowRight', 'anthropic'],
+    ['anthropic', 'ArrowLeft', 'antigravity'],
+    ['antigravity', 'Home', 'anthropic'],
+  ]) {
+    await w.get(`[data-test="platform-${from}"]`).trigger('keydown', { key })
+    await flushPromises()
+    const tab = w.get(`[data-test="platform-${to}"]`)
+    expect(tab.attributes()).toMatchObject({ 'aria-selected': 'true', tabindex: '0' })
+    expect(document.activeElement).toBe(tab.element)
+    const panel = w.get('[role="tabpanel"]')
+    expect(panel.attributes('id')).toBe(tab.attributes('aria-controls'))
+    expect(panel.attributes('aria-labelledby')).toBe(tab.attributes('id'))
+    expect(panel.get('header h2').text()).toContain(tab.text().replace('Enabled', '').trim())
+    expect(w.findAll('[role="tab"][tabindex="-1"]')).toHaveLength(2)
+  }
+})
+it('shows all thresholds immediately and keeps values when selecting Custom explicitly', async () => {
+  const w = await render()
+  expect(w.find('[data-test="thresholds"] details').exists()).toBe(false)
+  expect(w.get('[data-test="thresholds"]').isVisible()).toBe(true)
+  expect(w.get('[data-test="preset-select"] button').text()).toBe('Balanced')
+  await choosePreset(w, 'Lenient')
+  expect(w.get('[aria-label="Refusal limit"]').element).toHaveProperty('value', '5')
+  await choosePreset(w, 'Balanced')
+  expect(w.get('[aria-label="Refusal limit"]').element).toHaveProperty('value', '3')
+  await choosePreset(w, 'Strict')
+  expect(w.get('[aria-label="Refusal limit"]').element).toHaveProperty('value', '2')
+  await choosePreset(w, 'Custom')
+  expect(w.get('[aria-label="Refusal limit"]').element).toHaveProperty('value', '2')
+  expect(w.text()).toContain('Custom keeps your current values')
+  await choosePreset(w, 'Balanced')
+  await w.get('[aria-label="Maximum accounts per tenant"]').setValue(3)
+  expect(w.get('[data-test="preset-select"] button').text()).toBe('Custom')
+  await w.get('[data-test="validate"]').trigger('click')
+  await flushPromises()
+  expect(api.validate).toHaveBeenLastCalledWith(expect.objectContaining({
+    platforms: expect.objectContaining({ anthropic: expect.objectContaining({
+      preset: 'custom', rules: [rule()], thresholds: expect.objectContaining({max_accounts_per_tenant: 3})
+    }) })
+  }))
+})
+it('shows pending, validated and ready states and jumps to the save section without bypassing gates', async () => {
+  const w = await render()
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(false)
+  await w.get('[data-test="global-switch"]').trigger('click')
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(true)
+  await w.get('[data-test="global-switch"]').trigger('click')
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(false)
+  await w.get('[aria-label="Tenant concurrency limit"]').setValue(3)
+  expect(w.get('[data-test="unsaved-changes"]').text()).toContain('Validate this draft')
+  const section = w.get('#guard-policy-save-section')
+  const scroll = vi.fn()
+  Object.defineProperty(section.element, 'scrollIntoView', { configurable: true, value: scroll })
+  await w.get('[data-test="review-save"]').trigger('click')
+  expect(scroll).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' })
+  expect(document.activeElement).toBe(section.element)
+  expect(api.save).not.toHaveBeenCalled()
+  expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
+  await w.get('[data-test="validate"]').trigger('click')
+  await flushPromises()
+  expect(w.get('[data-test="unsaved-changes"]').text()).toContain('Validation passed')
+  await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('ab')
+  expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
+  await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('reviewed UI changes')
+  expect(w.get('[data-test="unsaved-changes"]').text()).toContain('Ready to save and activate')
+  await w.get('[data-test="save"]').trigger('click')
+  await flushPromises()
+  expect(api.save).toHaveBeenCalledTimes(1)
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(false)
+})
+it('disables all three Toggle switches, preset selection and platform navigation during validation', async () => {
+  let finish!: (result: PolicyValidationResult) => void
+  api.validate.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+  const w = await render()
+  await w.get('[data-test="validate"]').trigger('click')
+  for (const name of ['global-switch', 'trust-all-keys', 'platform-switch']) {
+    const toggle = w.get(`[data-test="${name}"]`)
+    expect(toggle.element.tagName).toBe('BUTTON')
+    expect(toggle.attributes()).toMatchObject({ role: 'switch', 'aria-checked': 'true', disabled: '' })
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+  }
+  expect(w.get('[data-test="preset-select"] button').attributes('disabled')).toBeDefined()
+  await w.get('[data-test="platform-anthropic"]').trigger('keydown', { key: 'End' })
+  expect(w.get('[data-test="platform-anthropic"]').attributes('aria-selected')).toBe('true')
+  finish(valid())
+  await flushPromises()
+  expect(w.get('[data-test="global-switch"]').attributes('disabled')).toBeUndefined()
+  expect(w.findComponent(Select).props('disabled')).toBe(false)
 })

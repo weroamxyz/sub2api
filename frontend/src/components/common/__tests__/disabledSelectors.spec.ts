@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import Select from '../Select.vue'
+import Toggle from '../Toggle.vue'
 import ProxySelector from '../ProxySelector.vue'
 import type { Proxy } from '@/types'
 
@@ -34,5 +35,24 @@ describe('selectors disabled while open', () => {
     await wrapper.setProps({ disabled: true })
     expect(wrapper.find('.select-dropdown').exists()).toBe(false)
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  })
+})
+
+
+describe('Toggle disabled state', () => {
+  it('preserves switch semantics and forwarded labels while blocking disabled interaction', async () => {
+    const wrapper = mount(Toggle, { props: {modelValue: false}, attrs: {'aria-label': 'Example switch', 'data-test': 'example-toggle'} })
+    const button = wrapper.get('button')
+    expect(button.attributes()).toMatchObject({role: 'switch', 'aria-checked': 'false', 'aria-label': 'Example switch', 'data-test': 'example-toggle'})
+    await button.trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[true]])
+    await wrapper.setProps({modelValue: true, disabled: true})
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(button.attributes('aria-checked')).toBe('true')
+    await button.trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toHaveLength(1)
+    await wrapper.setProps({disabled: false})
+    await button.trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[true], [false]])
   })
 })

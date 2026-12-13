@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Toggle from '@/components/common/Toggle.vue'
+import Select from '@/components/common/Select.vue'
+import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { policyAPI } from '../policyApi'
 import { applyPreset, cloneDraft, importPolicyPack, GUARD_PLATFORMS, validActiveLeases, canSaveShutdown, parseTrustedKeyIDs } from '../policyModel'
 import type {
@@ -102,7 +105,39 @@ const actions = ref(''),
   targets = ref(''),
   editorError = ref('')
 const modes = ['off', 'observe', 'block'] as const
-const presets = ['lenient', 'balanced', 'strict'] as const
+const presets = ['lenient', 'balanced', 'strict', 'custom'] as const
+const presetOptions = computed(() => presets.map(value => ({ value, label: tr(value) })))
+const presetHint = computed(() => {
+  if (!draft.value || draft.value.preset === 'custom') return tr('customHint')
+  return tr(`${selected.value === 'anthropic' ? '' : 'agent_'}${draft.value.preset}Hint`)
+})
+const hasUnsavedChanges = computed(() => !!fullDraft.value && !!document.value && (
+  JSON.stringify(fullDraft.value) !== JSON.stringify(cloneDraft(document.value)) || !trustedKeyIDsValid.value
+))
+const saveSection = ref<HTMLElement>()
+function reviewAndSave() {
+  saveSection.value?.focus({ preventScroll: true })
+  saveSection.value?.scrollIntoView({
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    block: 'start'
+  })
+}
+async function handlePlatformKeydown(event: KeyboardEvent, platform: GuardPlatform) {
+  if (busy.value || editor.value || importOpen.value) return
+  const index = GUARD_PLATFORMS.indexOf(platform)
+  let next: number
+  switch (event.key) {
+    case 'ArrowRight': next = (index + 1) % GUARD_PLATFORMS.length; break
+    case 'ArrowLeft': next = (index + GUARD_PLATFORMS.length - 1) % GUARD_PLATFORMS.length; break
+    case 'Home': next = 0; break
+    case 'End': next = GUARD_PLATFORMS.length - 1; break
+    default: return
+  }
+  event.preventDefault()
+  selected.value = GUARD_PLATFORMS[next]!
+  await nextTick()
+  window.document.getElementById(`guard-platform-tab-${selected.value}`)?.focus()
+}
 const numericKeys = [
   'distill_refusal_limit',
   'distill_window_seconds',
@@ -125,6 +160,15 @@ const canSave = computed(() => !busy.value && !conflict.value && durationsValid.
   (shutdown.value || (!!validation.value?.valid && (!hasBlock.value ||
     (!!validation.value?.can_activate_block && !validation.value.benign_conflicts.length)))) &&
   reason.value.trim().length >= 3 && reason.value.trim().length <= 1000)
+const draftStatus = computed(() => {
+  if (conflict.value) return tr('conflict')
+  if (canSave.value) return tr('readyToSave')
+  if (shutdown.value) return tr('shutdownSaveHint')
+  if (validation.value?.valid && (!hasBlock.value || (validation.value.can_activate_block && !validation.value.benign_conflicts.length))) {
+    return tr('validatedDraft')
+  }
+  return tr('unsavedHint')
+})
 function quickReason() { reason.value = tr('shutdownReason') }
 
 watch(
@@ -169,8 +213,12 @@ watch(
   }
 )
 void load()
-function preset(value: (typeof presets)[number]) {
-  if (draft.value) draft.value = applyPreset(draft.value, value, selected.value)
+function preset(value: unknown) {
+  if (!draft.value) return
+  if (value === 'custom') custom()
+  else if (value === 'lenient' || value === 'balanced' || value === 'strict') {
+    draft.value = applyPreset(draft.value, value, selected.value)
+  }
 }
 function custom() {
   if (draft.value) draft.value.preset = 'custom'
@@ -369,18 +417,30 @@ function remove(rule: PolicyRule) {
       {{ tr('reload') }}
     </button>
     <template v-if="draft && document && fullDraft">
-      <section class="card border-2 border-amber-300 p-5 dark:border-amber-700" data-test="global-switch-card">
-        <label class="flex flex-wrap items-center gap-3 text-lg font-semibold">
-          <input v-model="fullDraft.enabled" type="checkbox" role="switch" :disabled="busy || conflict" :aria-label="tr('globalSwitch')" data-test="global-switch" class="h-5 w-5" />
-          {{ tr('globalSwitch') }}
-          <span class="rounded-full px-3 py-1 text-xs" :class="fullDraft.enabled ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-gray-100 text-gray-700 dark:bg-dark-700 dark:text-gray-200'">{{ tr(fullDraft.enabled ? 'enabled' : 'bypass') }}</span>
-        </label>
-        <p class="mt-3 text-sm">{{ tr('globalSwitchHint') }}</p>
+      <section class="card p-5" data-test="global-switch-card">
+        <div class="flex items-center justify-between gap-4">
+          <div class="min-w-0 space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="font-semibold">{{ tr('globalSwitch') }}</h3>
+              <span class="guard-policy-status" :class="fullDraft.enabled ? 'guard-policy-status-on' : 'guard-policy-status-off'">{{ tr(fullDraft.enabled ? 'enabled' : 'bypass') }}</span>
+            </div>
+            <p class="text-sm text-gray-500 dark:text-gray-400">{{ tr('globalSwitchHint') }}</p>
+          </div>
+          <Toggle v-model="fullDraft.enabled" :disabled="busy || conflict" :aria-label="tr('globalSwitch')" data-test="global-switch" />
+        </div>
       </section>
-      <section class="card p-5 space-y-3" data-test="tenant-trust-card">
-        <h3 class="text-lg font-semibold">{{ tr('tenantTrustTitle') }}</h3>
-        <label class="flex items-center gap-3 font-semibold"><input v-model="fullDraft.trust_all_api_keys" type="checkbox" role="switch" :disabled="busy || conflict" :aria-label="tr('trustAllKeys')" data-test="trust-all-keys" class="h-5 w-5" />{{ tr('trustAllKeys') }}</label>
-        <p class="text-sm text-gray-600 dark:text-gray-300">{{ tr('trustAllKeysHint') }}</p>
+      <section class="card p-5 space-y-4" data-test="tenant-trust-card">
+        <h3 class="font-semibold">{{ tr('tenantTrustTitle') }}</h3>
+        <div class="flex items-center justify-between gap-4">
+          <div class="min-w-0 space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-sm font-medium">{{ tr('trustAllKeys') }}</span>
+              <span class="guard-policy-status" :class="fullDraft.trust_all_api_keys ? 'guard-policy-status-on' : 'guard-policy-status-off'">{{ tr(fullDraft.trust_all_api_keys ? 'trustAllStatus' : 'allowlistStatus') }}</span>
+            </div>
+            <p class="text-sm text-gray-500 dark:text-gray-400">{{ tr('trustAllKeysHint') }}</p>
+          </div>
+          <Toggle v-model="fullDraft.trust_all_api_keys" :disabled="busy || conflict" :aria-label="tr('trustAllKeys')" data-test="trust-all-keys" />
+        </div>
         <div v-if="!fullDraft.trust_all_api_keys" class="space-y-2">
           <label class="block text-sm font-medium" for="guard-trusted-key-ids">{{ tr('trustedKeyIDs') }}</label>
           <input id="guard-trusted-key-ids" :value="trustedKeyIDsText" :disabled="busy || conflict" :aria-invalid="!trustedKeyIDsValid" :aria-describedby="trustedKeyIDsValid ? 'guard-key-ids-hint' : 'guard-key-ids-error'" data-test="trusted-key-ids" class="input w-full" placeholder="1, 5" @input="updateTrustedKeys" />
@@ -388,245 +448,289 @@ function remove(rule: PolicyRule) {
         </div>
         <p v-if="!trustedKeyIDsValid" id="guard-key-ids-error" role="alert" class="text-sm text-red-600 dark:text-red-300">{{ tr('trustedKeyIDsInvalid') }}</p>
       </section>
-      <section class="card p-5 space-y-3">
-        <div class="flex flex-wrap gap-2" role="group" :aria-label="tr('platformConfiguration')"><button v-for="platform in GUARD_PLATFORMS" :key="platform" class="btn" :class="selected === platform ? 'btn-primary' : 'btn-secondary'" :aria-pressed="selected === platform" :disabled="busy || !!editor || importOpen" :data-test="`platform-${platform}`" @click="selected = platform">{{ tr(platform) }}<span class="ml-2 inline-flex items-center gap-1 text-xs"><span class="h-2 w-2 rounded-full" :class="fullDraft.platforms[platform].enabled ? 'bg-emerald-400' : 'bg-gray-400'" />{{ tr(fullDraft.platforms[platform].enabled ? 'enabled' : 'bypass') }}</span></button></div>
-        <p class="text-sm">{{ tr('independent') }}</p>
-        <p v-if="selected !== 'anthropic'" class="rounded-lg bg-blue-50 p-3 text-sm dark:bg-blue-950/30">{{ tr('agentHint') }}</p>
-      </section>
-      <section class="card p-5">
-        <label class="flex items-center gap-3 font-semibold"><input v-model="draft.enabled" role="switch" type="checkbox" :disabled="busy || conflict" :aria-label="tr('platformSwitch')" data-test="platform-switch" class="h-5 w-5" />{{ tr('platformSwitch') }}</label>
-        <p class="mt-3 text-sm">{{ tr('platformSwitchHint') }}</p>
-        <p v-if="!draft.enabled || !fullDraft.enabled" role="status" class="mt-3 rounded-lg bg-amber-50 p-3 text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ tr('disabledDraft') }}</p>
-      </section>
-      <fieldset :disabled="busy || conflict" class="space-y-5">
-        <section class="card p-5" :class="{ 'opacity-60': !draft.enabled || !fullDraft.enabled }">
-          <h2 class="text-lg font-semibold">{{ tr('presets') }}</h2>
-          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            {{ tr('scope') }} · {{ tr('version', { version: document.version }) }} ·
-            {{ document.updated_by }} · {{ document.updated_at }}
-          </p>
-          <div class="mt-4 grid gap-3 md:grid-cols-3">
+      <div class="guard-policy-platforms">
+        <div class="guard-policy-tabs-shell">
+          <div class="guard-policy-tabs-scroll" role="tablist" :aria-label="tr('platformConfiguration')">
             <button
-              v-for="item in presets"
-              :key="item"
-              class="rounded-xl border p-4 text-left"
-              :class="
-                draft.preset === item
-                  ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/30'
-                  : 'border-gray-200 dark:border-dark-700'
-              "
-              :aria-pressed="draft.preset === item"
-              :data-test="`preset-${item}`"
-              @click="preset(item)"
+              v-for="platform in GUARD_PLATFORMS"
+              :id="`guard-platform-tab-${platform}`"
+              :key="platform"
+              type="button"
+              role="tab"
+              :aria-selected="selected === platform"
+              aria-controls="guard-platform-panel"
+              :tabindex="selected === platform ? 0 : -1"
+              class="guard-policy-tab"
+              :class="{ 'guard-policy-tab-active': selected === platform }"
+              :disabled="busy || !!editor || importOpen"
+              :data-test="`platform-${platform}`"
+              @click="selected = platform"
+              @keydown="handlePlatformKeydown($event, platform)"
             >
-              <strong class="block">{{ tr(item) }}</strong
-              ><span class="mt-2 block text-sm">{{ tr(`${selected === 'anthropic' ? '' : 'agent_'}${item}Hint`) }}</span>
+              <span class="guard-policy-tab-icon"><PlatformIcon :platform="platform" size="sm" /></span>
+              <span>{{ tr(platform) }}</span>
+              <span class="guard-policy-status" :class="fullDraft.platforms[platform].enabled ? 'guard-policy-status-on' : 'guard-policy-status-off'">
+                <span class="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+                {{ tr(fullDraft.platforms[platform].enabled ? 'enabled' : 'bypass') }}
+              </span>
             </button>
           </div>
-          <p class="mt-3 text-sm">{{ tr('currentPreset') }}: {{ tr(draft.preset) }}</p>
-          <details class="mt-4">
-            <summary class="cursor-pointer text-sm font-medium">
-              {{ tr('advanced') }}
-            </summary>
-            <div class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              <label v-for="key in numericKeys" :key="key" class="text-sm"
-                >{{ tr(key)
-                }}<input
-                  v-model.number="draft.thresholds[key]"
-                  type="number"
-                  :min="key === 'idle_ttl_seconds' ? 60 : key === 'reclaim_idle_seconds' ? 30 : 1"
-                  :max="(key === 'simhash_similarity_percent' || key === 'max_accounts_per_tenant') ? 100 : key === 'reclaim_idle_seconds' ? draft.thresholds.idle_ttl_seconds : key === 'idle_ttl_seconds' ? 86400 : undefined"
-                  class="input mt-1 w-full"
-                  :aria-label="tr(key)"
-                  @input="custom"
-              /></label>
-              <label class="text-sm"
-                >{{ tr('simhash_mode')
-                }}<select
-                  v-model="draft.thresholds.simhash_mode"
-                  class="input mt-1 w-full"
-                  @change="custom"
-                >
-                  <option v-for="mode in modes" :key="mode" :value="mode">
-                    {{ tr(mode) }}
-                  </option>
-                </select></label
-              >
-              <label class="text-sm"
-                >{{ tr('taint_replay_mode')
-                }}<select
-                  v-model="draft.thresholds.taint_replay_mode"
-                  class="input mt-1 w-full"
-                  @change="custom"
-                >
-                  <option v-for="mode in modes" :key="mode" :value="mode">
-                    {{ tr(mode) }}
-                  </option>
-                </select></label
-              >
-            </div>
-            <p class="mt-3 text-sm text-blue-700 dark:text-blue-300">{{ tr('longRequestHint') }}</p>
-          </details>
-          <p v-if="!durationsValid" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-300">{{ tr('durationInvalid') }}</p>
-        </section>
-        <section class="card space-y-3 p-5">
-          <h2 class="text-lg font-semibold">{{ tr('aiLoop') }}</h2>
-          <label class="flex items-center gap-2 text-sm"><input v-model="exportAll" type="checkbox" data-test="export-all" />{{ tr('exportAll') }}</label>
-          <p class="text-sm text-gray-500 dark:text-gray-400">
-            {{ tr('aiHint') }}
-          </p>
-          <div class="flex flex-wrap gap-2">
-            <button class="btn btn-secondary" @click="exportSamples">
-              {{ tr('export') }}</button
-            ><button v-if="bundle" class="btn btn-secondary" @click="copyBundle">
-              {{ tr('copy') }}</button
-            ><button
-              class="btn btn-secondary"
-              @click="openImport"
-            >
-              {{ tr('import') }}
-            </button>
-          </div>
-          <p v-if="bundle" class="text-sm">
-            {{ tr('exportCount', { count: bundle.summary.exported_samples }) }}
-          </p>
-        </section>
-        <section class="card p-5" :class="{ 'opacity-60': !draft.enabled || !fullDraft.enabled }">
-          <div class="flex items-center justify-between gap-3">
-            <h2 class="text-lg font-semibold">{{ tr('rules') }}</h2>
-            <button class="btn btn-secondary" data-test="add-rule" @click="edit()">
-              {{ tr('addRule') }}
-            </button>
-          </div>
-          <ul class="mt-4 divide-y divide-gray-200 dark:divide-dark-700">
-            <li
-              v-for="rule in draft.rules"
-              :key="rule.rule_id"
-              class="flex flex-wrap items-center gap-3 py-4"
-            >
-              <div class="min-w-0 flex-1">
-                <strong class="break-words">{{ rule.name }}</strong
-                ><span class="ml-2 rounded bg-gray-100 px-2 py-1 text-xs dark:bg-dark-700">{{
-                  tr(rule.builtin ? 'builtin' : 'custom')
-                }}</span>
-                <p class="mt-1 break-all text-xs text-gray-500 dark:text-gray-400">
-                  {{ rule.rule_id }} · {{ t(`admin.guard.categories.${rule.category}`) }} ·
-                  {{ rule.description }}
-                </p>
+        </div>
+        <div
+          id="guard-platform-panel"
+          role="tabpanel"
+          tabindex="0"
+          :aria-labelledby="`guard-platform-tab-${selected}`"
+          class="guard-policy-tabpanel space-y-5"
+        >
+          <header class="space-y-3 px-1">
+            <h2 class="flex items-center gap-2 text-lg font-semibold"><PlatformIcon :platform="selected" size="lg" />{{ tr('platformTitle', { platform: tr(selected) }) }}</h2>
+            <p class="text-sm text-gray-500 dark:text-gray-400">{{ tr('independent') }}</p>
+            <p v-if="selected !== 'anthropic'" class="rounded-lg bg-blue-50 p-3 text-sm text-blue-800 dark:bg-blue-950/30 dark:text-blue-200">{{ tr('agentHint') }}</p>
+          </header>
+          <section class="card p-5">
+            <div class="flex items-center justify-between gap-4">
+              <div class="min-w-0 space-y-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="font-semibold">{{ tr('platformSwitch') }}</h3>
+                  <span class="guard-policy-status" :class="draft.enabled ? 'guard-policy-status-on' : 'guard-policy-status-off'">{{ tr(draft.enabled ? 'enabled' : 'bypass') }}</span>
+                </div>
+                <p class="text-sm text-gray-500 dark:text-gray-400">{{ tr('platformSwitchHint') }}</p>
               </div>
-              <select
-                v-model="rule.mode"
-                class="input"
-                :aria-label="`${rule.name} ${tr('mode')}`"
-                @change="custom"
-              >
-                <option v-for="mode in modes" :key="mode" :value="mode">
-                  {{ tr(mode) }}
-                </option>
-              </select>
-              <template v-if="!rule.builtin"
-                ><button class="btn btn-secondary btn-sm" @click="edit(rule)">
-                  {{ tr('edit') }}</button
-                ><button class="btn btn-secondary btn-sm" @click="remove(rule)">
-                  {{ tr('delete') }}
-                </button></template
-              >
-            </li>
-          </ul>
-        </section>
-        <section class="card space-y-4 p-5">
-          <h2 class="text-lg font-semibold">{{ tr('sandbox') }}</h2>
-          <p class="text-sm text-gray-500 dark:text-gray-400">
-            {{ tr('sandboxHint', { count: document.benign_corpus_count }) }}
-          </p>
-          <label class="block text-sm"
-            >{{ tr('samples')
-            }}<textarea
-              v-model="samples"
-              rows="5"
-              class="input mt-2 w-full"
-              :aria-label="tr('samples')"
-            />
-          </label>
-          <button class="btn btn-secondary" data-test="validate" @click="validate">
-            {{ tr('validate') }}
-          </button>
-          <div v-if="validation" class="space-y-3" data-test="validation">
-            <p
-              class="font-semibold"
-              :class="
-                validation.benign_conflicts.length
-                  ? 'text-red-600 dark:text-red-300'
-                  : 'text-emerald-700 dark:text-emerald-300'
-              "
-            >
-              {{
-                validation.benign_conflicts.length
-                  ? tr('benignFailed')
-                  : tr('benignPassed', { count: document.benign_corpus_count })
-              }}
-            </p>
-            <p v-for="item in validation.errors" :key="item" class="text-red-600 dark:text-red-300">
-              {{ item }}
-            </p>
-            <p
-              v-for="(item, i) in validation.benign_conflicts"
-              :key="i"
-              class="rounded bg-red-50 p-3 text-red-700 dark:bg-red-950/30 dark:text-red-300"
-            >
-              {{ item.platform }} · {{ item.rule_name }} ({{ item.mode }}) — {{ item.sample }}
-            </p>
-            <p>
-              {{
-                tr('backtest', {
-                  scanned: validation.recent_backtest.scanned_events,
-                  matched: validation.recent_backtest.matched_events
-                })
-              }}
-            </p>
-            <ul>
-              <li
-                v-for="item in validation.recent_backtest.by_rule"
-                :key="item.rule_id"
-                class="text-sm"
-              >
-                {{ item.rule_id }}: {{ item.matched_count }}
-              </li>
-            </ul>
-            <ul class="space-y-2">
-              <li
-                v-for="(item, i) in validation.sample_results"
-                :key="i"
-                class="rounded border border-gray-200 p-3 text-sm dark:border-dark-700"
-              >
-                <p class="whitespace-pre-wrap break-words">{{ item.sample }}</p>
-                <p>
-                  {{ item.matched ? tr('matched') : tr('notMatched') }} ·
-                  {{ item.matched_rules.map((r) => `${r.rule_name} (${tr(r.mode)})`).join(', ') }}
+              <Toggle v-model="draft.enabled" :disabled="busy || conflict" :aria-label="tr('platformSwitch')" data-test="platform-switch" />
+            </div>
+            <p v-if="!draft.enabled || !fullDraft.enabled" role="status" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ tr('disabledDraft') }}</p>
+          </section>
+          <fieldset :disabled="busy || conflict" class="space-y-5">
+            <section class="card p-5" :class="{ 'opacity-60': !draft.enabled || !fullDraft.enabled }">
+              <h2 class="text-lg font-semibold">{{ tr('presets') }}</h2>
+              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                {{ tr('scope') }} · {{ tr('version', { version: document.version }) }} ·
+                {{ document.updated_by }} · {{ document.updated_at }}
+              </p>
+              <div class="mt-4 max-w-md">
+                <Select
+                  :model-value="draft.preset"
+                  :options="presetOptions"
+                  :disabled="busy || conflict"
+                  :searchable="false"
+                  :aria-label="tr('presets')"
+                  aria-describedby="guard-preset-hint"
+                  data-test="preset-select"
+                  @update:model-value="preset"
+                />
+              </div>
+              <p id="guard-preset-hint" class="mt-3 text-sm text-gray-600 dark:text-gray-300">{{ presetHint }}</p>
+              <div class="mt-5 border-t border-gray-200 pt-4 dark:border-dark-700" data-test="thresholds">
+                <h3 class="text-sm font-semibold">{{ tr('advanced') }}</h3>
+                <div class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  <label v-for="key in numericKeys" :key="key" class="text-sm"
+                    >{{ tr(key)
+                    }}<input
+                      v-model.number="draft.thresholds[key]"
+                      type="number"
+                      :min="key === 'idle_ttl_seconds' ? 60 : key === 'reclaim_idle_seconds' ? 30 : 1"
+                      :max="(key === 'simhash_similarity_percent' || key === 'max_accounts_per_tenant') ? 100 : key === 'reclaim_idle_seconds' ? draft.thresholds.idle_ttl_seconds : key === 'idle_ttl_seconds' ? 86400 : undefined"
+                      class="input mt-1 w-full"
+                      :aria-label="tr(key)"
+                      @input="custom"
+                  /></label>
+                  <label class="text-sm"
+                    >{{ tr('simhash_mode')
+                    }}<select
+                      v-model="draft.thresholds.simhash_mode"
+                      class="input mt-1 w-full"
+                      @change="custom"
+                    >
+                      <option v-for="mode in modes" :key="mode" :value="mode">
+                        {{ tr(mode) }}
+                      </option>
+                    </select></label
+                  >
+                  <label class="text-sm"
+                    >{{ tr('taint_replay_mode')
+                    }}<select
+                      v-model="draft.thresholds.taint_replay_mode"
+                      class="input mt-1 w-full"
+                      @change="custom"
+                    >
+                      <option v-for="mode in modes" :key="mode" :value="mode">
+                        {{ tr(mode) }}
+                      </option>
+                    </select></label
+                  >
+                </div>
+                <p class="mt-3 text-sm text-blue-700 dark:text-blue-300">{{ tr('longRequestHint') }}</p>
+              </div>
+              <p v-if="!durationsValid" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-300">{{ tr('durationInvalid') }}</p>
+            </section>
+            <section class="card space-y-3 p-5">
+              <h2 class="text-lg font-semibold">{{ tr('aiLoop') }}</h2>
+              <label class="flex items-center gap-2 text-sm"><input v-model="exportAll" type="checkbox" data-test="export-all" />{{ tr('exportAll') }}</label>
+              <p class="text-sm text-gray-500 dark:text-gray-400">
+                {{ tr('aiHint') }}
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <button class="btn btn-secondary" @click="exportSamples">
+                  {{ tr('export') }}</button
+                ><button v-if="bundle" class="btn btn-secondary" @click="copyBundle">
+                  {{ tr('copy') }}</button
+                ><button
+                  class="btn btn-secondary"
+                  @click="openImport"
+                >
+                  {{ tr('import') }}
+                </button>
+              </div>
+              <p v-if="bundle" class="text-sm">
+                {{ tr('exportCount', { count: bundle.summary.exported_samples }) }}
+              </p>
+            </section>
+            <section class="card p-5" :class="{ 'opacity-60': !draft.enabled || !fullDraft.enabled }">
+              <div class="flex items-center justify-between gap-3">
+                <h2 class="text-lg font-semibold">{{ tr('rules') }}</h2>
+                <button class="btn btn-secondary" data-test="add-rule" @click="edit()">
+                  {{ tr('addRule') }}
+                </button>
+              </div>
+              <ul class="mt-4 divide-y divide-gray-200 dark:divide-dark-700">
+                <li
+                  v-for="rule in draft.rules"
+                  :key="rule.rule_id"
+                  class="flex flex-wrap items-center gap-3 py-4"
+                >
+                  <div class="min-w-0 flex-1">
+                    <strong class="break-words">{{ rule.name }}</strong
+                    ><span class="ml-2 rounded bg-gray-100 px-2 py-1 text-xs dark:bg-dark-700">{{
+                      tr(rule.builtin ? 'builtin' : 'custom')
+                    }}</span>
+                    <p class="mt-1 break-all text-xs text-gray-500 dark:text-gray-400">
+                      {{ rule.rule_id }} · {{ t(`admin.guard.categories.${rule.category}`) }} ·
+                      {{ rule.description }}
+                    </p>
+                  </div>
+                  <select
+                    v-model="rule.mode"
+                    class="input"
+                    :aria-label="`${rule.name} ${tr('mode')}`"
+                    @change="custom"
+                  >
+                    <option v-for="mode in modes" :key="mode" :value="mode">
+                      {{ tr(mode) }}
+                    </option>
+                  </select>
+                  <template v-if="!rule.builtin"
+                    ><button class="btn btn-secondary btn-sm" @click="edit(rule)">
+                      {{ tr('edit') }}</button
+                    ><button class="btn btn-secondary btn-sm" @click="remove(rule)">
+                      {{ tr('delete') }}
+                    </button></template
+                  >
+                </li>
+              </ul>
+            </section>
+            <section id="guard-policy-save-section" ref="saveSection" tabindex="-1" aria-labelledby="guard-policy-save-title" class="card guard-policy-save-section space-y-4 p-5">
+              <h2 id="guard-policy-save-title" class="text-lg font-semibold">{{ tr('sandbox') }}</h2>
+              <p class="text-sm text-gray-500 dark:text-gray-400">
+                {{ tr('sandboxHint', { count: document.benign_corpus_count }) }}
+              </p>
+              <label class="block text-sm"
+                >{{ tr('samples')
+                }}<textarea
+                  v-model="samples"
+                  rows="5"
+                  class="input mt-2 w-full"
+                  :aria-label="tr('samples')"
+                />
+              </label>
+              <button class="btn btn-secondary" data-test="validate" @click="validate">
+                {{ tr('validate') }}
+              </button>
+              <div v-if="validation" class="space-y-3" data-test="validation">
+                <p
+                  class="font-semibold"
+                  :class="
+                    validation.benign_conflicts.length
+                      ? 'text-red-600 dark:text-red-300'
+                      : 'text-emerald-700 dark:text-emerald-300'
+                  "
+                >
+                  {{
+                    validation.benign_conflicts.length
+                      ? tr('benignFailed')
+                      : tr('benignPassed', { count: document.benign_corpus_count })
+                  }}
                 </p>
-              </li>
-            </ul>
-          </div>
-          <p class="text-sm text-amber-700 dark:text-amber-300">
-            {{ tr(shutdown ? 'shutdownSaveHint' : 'saveHint') }}
-          </p>
-          <label class="block text-sm"
-            >{{ tr('reason')
-            }}<textarea
-              v-model="reason"
-              class="input mt-2 w-full"
-              rows="2"
-              minlength="3"
-              maxlength="1000"
-              :aria-label="tr('reason')"
-            />
-          </label>
-          <button v-if="shutdown" class="btn btn-secondary" data-test="quick-reason" @click="quickReason">{{ tr('quickReason') }}</button>
-          <button class="btn btn-primary" :disabled="!canSave" data-test="save" @click="save">
-            {{ tr('save') }}
-          </button>
-        </section>
-      </fieldset>
+                <p v-for="item in validation.errors" :key="item" class="text-red-600 dark:text-red-300">
+                  {{ item }}
+                </p>
+                <p
+                  v-for="(item, i) in validation.benign_conflicts"
+                  :key="i"
+                  class="rounded bg-red-50 p-3 text-red-700 dark:bg-red-950/30 dark:text-red-300"
+                >
+                  {{ item.platform }} · {{ item.rule_name }} ({{ item.mode }}) — {{ item.sample }}
+                </p>
+                <p>
+                  {{
+                    tr('backtest', {
+                      scanned: validation.recent_backtest.scanned_events,
+                      matched: validation.recent_backtest.matched_events
+                    })
+                  }}
+                </p>
+                <ul>
+                  <li
+                    v-for="item in validation.recent_backtest.by_rule"
+                    :key="item.rule_id"
+                    class="text-sm"
+                  >
+                    {{ item.rule_id }}: {{ item.matched_count }}
+                  </li>
+                </ul>
+                <ul class="space-y-2">
+                  <li
+                    v-for="(item, i) in validation.sample_results"
+                    :key="i"
+                    class="rounded border border-gray-200 p-3 text-sm dark:border-dark-700"
+                  >
+                    <p class="whitespace-pre-wrap break-words">{{ item.sample }}</p>
+                    <p>
+                      {{ item.matched ? tr('matched') : tr('notMatched') }} ·
+                      {{ item.matched_rules.map((r) => `${r.rule_name} (${tr(r.mode)})`).join(', ') }}
+                    </p>
+                  </li>
+                </ul>
+              </div>
+              <p class="text-sm text-amber-700 dark:text-amber-300">
+                {{ tr(shutdown ? 'shutdownSaveHint' : 'saveHint') }}
+              </p>
+              <label class="block text-sm"
+                >{{ tr('reason')
+                }}<textarea
+                  v-model="reason"
+                  class="input mt-2 w-full"
+                  rows="2"
+                  minlength="3"
+                  maxlength="1000"
+                  :aria-label="tr('reason')"
+                />
+              </label>
+              <button v-if="shutdown" class="btn btn-secondary" data-test="quick-reason" @click="quickReason">{{ tr('quickReason') }}</button>
+              <button class="btn btn-primary" :disabled="!canSave" data-test="save" @click="save">
+                {{ tr('save') }}
+              </button>
+            </section>
+          </fieldset>
+        </div>
+      </div>
+      <div v-if="hasUnsavedChanges" class="guard-policy-save-dock" data-test="unsaved-changes">
+        <div class="min-w-0" role="status" aria-live="polite">
+          <p class="text-sm font-semibold">{{ tr('unsavedChanges') }}</p>
+          <p class="mt-1 text-xs text-gray-600 dark:text-gray-300">{{ draftStatus }}</p>
+        </div>
+        <button type="button" class="btn btn-primary shrink-0" data-test="review-save" :disabled="busy" @click="reviewAndSave">{{ tr('reviewAndSave') }}</button>
+      </div>
     </template>
     <div
       v-if="importOpen"
@@ -766,3 +870,55 @@ function remove(rule: PolicyRule) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.guard-policy-tabs-shell {
+  @apply rounded-2xl border border-gray-200 bg-gray-50/80 p-1.5 shadow-sm dark:border-dark-700 dark:bg-dark-900;
+}
+.guard-policy-tabs-scroll {
+  @apply flex items-stretch gap-1 overflow-x-auto;
+}
+.guard-policy-tab {
+  @apply relative flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-transparent px-4 py-3 text-sm font-medium text-gray-600 transition-colors hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-300 dark:hover:bg-dark-700;
+}
+@media (min-width: 1024px) {
+  .guard-policy-tab { @apply flex-1; }
+}
+.guard-policy-tab-active {
+  @apply border-primary-200 bg-white text-primary-700 shadow-sm dark:border-primary-400/30 dark:bg-dark-700 dark:text-primary-200;
+}
+.guard-policy-tab-active::after {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.25rem;
+  left: 0.75rem;
+  height: 2px;
+  border-radius: 9999px;
+  content: '';
+  background: linear-gradient(90deg, #14b8a6, #0ea5e9);
+}
+.guard-policy-tab-icon {
+  @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500 dark:bg-dark-800 dark:text-gray-400;
+}
+.guard-policy-tab-active .guard-policy-tab-icon {
+  @apply bg-primary-50 text-primary-600 dark:bg-primary-400/10 dark:text-primary-300;
+}
+.guard-policy-tabpanel {
+  @apply mt-3 rounded-2xl border border-gray-200 bg-gray-50/50 p-3 dark:border-dark-700 dark:bg-dark-900/50 sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500;
+}
+.guard-policy-status {
+  @apply inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium;
+}
+.guard-policy-status-on {
+  @apply bg-emerald-50 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300;
+}
+.guard-policy-status-off {
+  @apply bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-300;
+}
+.guard-policy-save-section {
+  scroll-margin-top: 6rem;
+}
+.guard-policy-save-dock {
+  @apply sticky bottom-3 z-20 ml-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary-200 bg-white/95 p-4 shadow-lg backdrop-blur-xl dark:border-primary-400/30 dark:bg-dark-800/95 sm:flex-nowrap;
+}
+</style>

@@ -67,6 +67,16 @@ export default {
       runtime: '实时租约与治理',
     },
     policy: {
+      platformTitle: '{platform} 平台策略',
+      trustAllStatus: '信任全部 Key',
+      allowlistStatus: '仅信任白名单',
+      customHint: '在下方微调阈值与规则。自定义保留当前数值，选择其他档位后才会应用预设。',
+      unsavedChanges: '有未保存的修改',
+      unsavedHint: '请先自检当前草稿，并填写变更原因后保存。',
+      validatedDraft: '自检已通过，请填写变更原因后保存。',
+      readyToSave: '已满足保存条件，可保存生效。',
+      reviewAndSave: '前往自检与保存',
+
       tenantTrustTitle: "可信租户头识别模式",
       trustAllKeys: "信任所有 API 密钥的租户头（零配置推荐）",
       trustAllKeysHint: "默认无需环境变量。接入网关使用已认证用户的 用户 ID 覆盖租户头后即可识别为 T1；同一用户编号按 API Key 隔离。接入方必须覆盖终端用户提供的内部头。",
@@ -104,7 +114,7 @@ export default {
       exportAll: "导出全部平台样本（未勾选则仅当前平台）",
 
       presets: '选择防护档位',
-      scope: '策略按下方平台独立配置；顶部时间与平台筛选不限制本页',
+      scope: '档位仅作用于当前平台；顶部时间与平台筛选不限制本页',
       version: '版本 {version}',
       lenient: '宽松档',
       balanced: '均衡档',
@@ -114,7 +124,6 @@ export default {
         '首月攒数据推荐：5次/10分钟，冻结15分钟；内置思维提取规则与跑批仅观察；脏上下文重放仍拦截。',
       balancedHint: '日常推荐：3次/10分钟，冻结30分钟。',
       strictHint: '封号应急：2次/10分钟，冻结60分钟；租户并发为1。',
-      currentPreset: '当前档位',
       advanced: '高级阈值微调（修改后成为自定义）',
       distill_refusal_limit: '拒绝触发次数',
       distill_window_seconds: '拒绝统计窗口（秒）',

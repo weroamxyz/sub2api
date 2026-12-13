@@ -68,6 +68,16 @@ export default {
       runtime: 'Live leases and governance',
     },
     policy: {
+      platformTitle: '{platform} policy',
+      trustAllStatus: 'All API keys',
+      allowlistStatus: 'Allowlist only',
+      customHint: 'Fine-tune thresholds and rules below. Custom keeps your current values until you choose another preset.',
+      unsavedChanges: 'Unsaved changes',
+      unsavedHint: 'Validate this draft and enter a change reason before saving.',
+      validatedDraft: 'Validation passed. Enter a change reason to save.',
+      readyToSave: 'Ready to save and activate.',
+      reviewAndSave: 'Review and save',
+
       tenantTrustTitle: "Trusted tenant header mode",
       trustAllKeys: "Trust tenant headers from all API keys (zero configuration recommended)",
       trustAllKeysHint: "No environment configuration required. Gateways must overwrite internal headers with authenticated user IDs to identify T1 tenants. Identical user IDs stay isolated by API key. Never forward end-user supplied internal headers.",
@@ -105,7 +115,7 @@ export default {
       exportAll: "Export all platforms (otherwise selected platform only)",
 
       presets: 'Choose a protection preset',
-      scope: 'Configure each platform separately below; page time and platform filters do not apply',
+      scope: 'Presets apply only to the selected platform; page time and platform filters do not apply',
       version: 'Version {version}',
       lenient: 'Lenient',
       balanced: 'Balanced',
@@ -115,7 +125,6 @@ export default {
         'Recommended for the first month: 5 refusals / 10 min, freeze 15 min; built-in reasoning extraction and burst rules observe only; tainted replay remains blocked.',
       balancedHint: 'Daily use: 3 refusals / 10 min, freeze 30 min.',
       strictHint: 'Account emergency: 2 refusals / 10 min, freeze 60 min; tenant concurrency 1.',
-      currentPreset: 'Current preset',
       advanced: 'Advanced thresholds (changes select Custom)',
       distill_refusal_limit: 'Refusal limit',
       distill_window_seconds: 'Refusal window (seconds)',
