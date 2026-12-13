@@ -19,7 +19,7 @@ func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
 	r := Default()
 	ctx := c.Request.Context()
 	if !r.GlobalActive(ctx) {
-		stripInternal(c.Request.Header)
+		StripInternalHeaders(c.Request.Header)
 		return true
 	}
 	path := c.Request.URL.Path
@@ -32,12 +32,13 @@ func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
 		}
 		p := r.ResolvePlatform(ctx, groupID, "", "", path)
 		if p != "" && !r.PlatformActive(ctx, p) {
-			stripInternal(c.Request.Header)
+			StripInternalHeaders(c.Request.Header)
 			return true
 		}
 	}
-	if !strings.Contains(path, "messages") && !strings.Contains(path, "responses") && !strings.Contains(path, "chat/completions") && !strings.Contains(path, ":generateContent") && !strings.Contains(path, ":streamGenerateContent") {
-		stripInternal(c.Request.Header)
+	geminiModel, _ := GeminiModelAction(path)
+	if !strings.Contains(path, "messages") && !strings.Contains(path, "responses") && !strings.Contains(path, "chat/completions") && geminiModel == "" {
+		StripInternalHeaders(c.Request.Header)
 		return true
 	}
 	var body []byte
@@ -48,7 +49,7 @@ func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
 		body, err = io.ReadAll(io.LimitReader(c.Request.Body, 32<<20+1))
 		_ = c.Request.Body.Close()
 		if err != nil || len(body) > 32<<20 {
-			stripInternal(c.Request.Header)
+			StripInternalHeaders(c.Request.Header)
 			abortIngress(c, 413, "request_too_large", "request exceeds guard inspection limit", "")
 			return false
 		}
@@ -91,7 +92,9 @@ func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
 	}
 	return true
 }
-func stripInternal(h http.Header) {
+
+// StripInternalHeaders removes reserved ingress metadata before any forwarding or auth return.
+func StripInternalHeaders(h http.Header) {
 	for k := range h {
 		if strings.HasPrefix(strings.ToLower(k), "x-sub2api-") {
 			delete(h, k)

@@ -131,6 +131,9 @@ func compilePolicy(p Policy) (*compiledPolicy, []string) {
 			errs = append(errs, "missing platform: "+platform)
 			continue
 		}
+		if pp.Thresholds.MaxAccountsPerTenant < 1 || pp.Thresholds.MaxAccountsPerTenant > 100 {
+			errs = append(errs, platform+": max_accounts_per_tenant out of bounds")
+		}
 		if !p.Enabled || !pp.Enabled {
 			continue // Emergency shutdown never depends on old rule compilation.
 		}

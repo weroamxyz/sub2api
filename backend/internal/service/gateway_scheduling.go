@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -197,13 +198,28 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			localExcluded[k] = v
 		}
 
+		var guardRows []Account
+		var guardMixed bool
+		if guard.FromContext(ctx) != nil {
+			var err error
+			guardRows, guardMixed, err = s.listSchedulableAccounts(ctx, groupID, platform, hasForcePlatform)
+			if err != nil {
+				return nil, err
+			}
+		}
 		for {
+			if guard.FromContext(ctx) != nil {
+				ctx = s.guardSchedulingContext(ctx, guardRows, groupID, platform, guardMixed, requestedModel, localExcluded, sessionHash, stickyAccountID)
+			}
 			account, err := s.SelectAccountForModelWithExclusions(ctx, groupID, sessionHash, requestedModel, localExcluded)
 			if err != nil {
 				return nil, err
 			}
 
 			result, err := s.tryAcquireAccountSlot(ctx, account.ID, account.Concurrency)
+			if isGuardAdmissionFailure(err) {
+				return nil, err
+			}
 			if err == nil && result.Acquired {
 				// 获取槽位后检查会话限制（使用 sessionHash 作为会话标识符）
 				if !s.checkAndRegisterSession(ctx, account, sessionHash) {
@@ -212,6 +228,11 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 					continue                               // 重新选择
 				}
 				return s.newSelectionResult(ctx, groupID, account, true, result.ReleaseFunc, nil)
+			}
+
+			if guard.SkippedCandidate(ctx, account.ID) {
+				localExcluded[account.ID] = struct{}{}
+				continue
 			}
 
 			// 对于等待计划的情况，也需要先检查会话限制
@@ -299,6 +320,8 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		}
 	}
 
+	ctx = s.guardSchedulingContext(ctx, accounts, groupID, platform, useMixed, requestedModel, excludedIDs, sessionHash, stickyAccountID)
+
 	// ============ Layer 1: 模型路由优先选择（优先级高于粘性会话） ============
 	if len(routingAccountIDs) > 0 && s.concurrencyService != nil {
 		// 1. 过滤出路由列表中可调度的账号
@@ -366,6 +389,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		}
 
 		if len(routingCandidates) > 0 {
+			routingCtx := s.guardSessionCandidates(ctx, routingCandidates, requestedModel, sessionHash)
 			// 1.5. 在路由账号范围内检查粘性会话
 			if sessionHash != "" && stickyAccountID > 0 {
 				slog.Debug("sticky.layer1_5_checking",
@@ -392,7 +416,10 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 						rpmPass := gatePass && s.isAccountSchedulableForRPM(ctx, stickyAccount, true)
 
 						if rpmPass { // 粘性会话窗口费用+RPM 检查
-							result, err := s.tryAcquireAccountSlot(ctx, stickyAccountID, stickyAccount.Concurrency)
+							result, err := s.tryAcquireAccountSlot(routingCtx, stickyAccountID, stickyAccount.Concurrency)
+							if isGuardAdmissionFailure(err) {
+								return nil, err
+							}
 							if err == nil && result.Acquired {
 								// 会话数量限制检查
 								if !s.checkAndRegisterSession(ctx, stickyAccount, sessionHash) {
@@ -408,11 +435,11 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 									if s.debugModelRoutingEnabled() {
 										logger.LegacyPrintf("service.gateway", "[ModelRoutingDebug] routed sticky hit: group_id=%v model=%s session=%s account=%d", derefGroupID(groupID), requestedModel, shortSessionHash(sessionHash), stickyAccountID)
 									}
-									return s.newSelectionResult(ctx, groupID, stickyAccount, true, result.ReleaseFunc, nil)
+									return s.newSelectionResult(routingCtx, groupID, stickyAccount, true, result.ReleaseFunc, nil)
 								}
 							}
 
-							if stickyCacheMissReason == "" {
+							if stickyCacheMissReason == "" && !guard.SkippedCandidate(routingCtx, stickyAccountID) {
 								waitingCount, _ := s.concurrencyService.GetAccountWaitingCount(ctx, stickyAccountID)
 								if waitingCount < cfg.StickySessionMaxWaiting {
 									// 会话数量限制检查（等待计划也需要占用会话配额）
@@ -423,7 +450,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 										// 必须走 newSelectionResult 以 hydrate 账号凭证：
 										// 调度快照中的账号是精简版（OAuth token 等被剥离），
 										// 直接返回会导致后续转发缺少凭证而鉴权失败。
-										return s.newSelectionResult(ctx, groupID, stickyAccount, false, nil, &AccountWaitPlan{
+										return s.newSelectionResult(routingCtx, groupID, stickyAccount, false, nil, &AccountWaitPlan{
 											AccountID:      stickyAccountID,
 											MaxConcurrency: stickyAccount.Concurrency,
 											Timeout:        cfg.StickySessionWaitTimeout,
@@ -506,7 +533,10 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 
 				// 4. 尝试获取槽位
 				for _, item := range routingAvailable {
-					result, err := s.tryAcquireAccountSlot(ctx, item.account.ID, item.account.Concurrency)
+					result, err := s.tryAcquireAccountSlot(routingCtx, item.account.ID, item.account.Concurrency)
+					if isGuardAdmissionFailure(err) {
+						return nil, err
+					}
 					if err == nil && result.Acquired {
 						// 会话数量限制检查
 						if !s.checkAndRegisterSession(ctx, item.account, sessionHash) {
@@ -519,20 +549,23 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 						if s.debugModelRoutingEnabled() {
 							logger.LegacyPrintf("service.gateway", "[ModelRoutingDebug] routed select: group_id=%v model=%s session=%s account=%d", derefGroupID(groupID), requestedModel, shortSessionHash(sessionHash), item.account.ID)
 						}
-						return s.newSelectionResult(ctx, groupID, item.account, true, result.ReleaseFunc, nil)
+						return s.newSelectionResult(routingCtx, groupID, item.account, true, result.ReleaseFunc, nil)
 					}
 				}
 
 				// 5. 所有路由账号槽位满，尝试返回等待计划（选择负载最低的）
 				// 遍历找到第一个满足会话限制的账号
 				for _, item := range routingAvailable {
+					if guard.SkippedCandidate(routingCtx, item.account.ID) {
+						continue
+					}
 					if !s.checkAndRegisterSession(ctx, item.account, sessionHash) {
 						continue // 会话限制已满，尝试下一个
 					}
 					if s.debugModelRoutingEnabled() {
 						logger.LegacyPrintf("service.gateway", "[ModelRoutingDebug] routed wait: group_id=%v model=%s session=%s account=%d", derefGroupID(groupID), requestedModel, shortSessionHash(sessionHash), item.account.ID)
 					}
-					return s.newSelectionResult(ctx, groupID, item.account, false, nil, &AccountWaitPlan{
+					return s.newSelectionResult(routingCtx, groupID, item.account, false, nil, &AccountWaitPlan{
 						AccountID:      item.account.ID,
 						MaxConcurrency: item.account.Concurrency,
 						Timeout:        cfg.StickySessionWaitTimeout,
@@ -546,6 +579,9 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		}
 	}
 
+	if pool, ok := guard.EligibleCandidates(ctx); ok {
+		ctx = guard.WithEligibleCandidates(ctx, pool)
+	}
 	// ============ Layer 1.5: 粘性会话（仅在无模型路由配置时生效） ============
 	if len(routingAccountIDs) == 0 && sessionHash != "" && stickyAccountID > 0 && !isExcluded(stickyAccountID) {
 		accountID := stickyAccountID
@@ -593,6 +629,9 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 
 				if !clearSticky && platformOK && profitOK && modelSupported && channelOK && modelSchedulable && quotaOK && windowCostOK && rpmOK && schedulable {
 					result, err := s.tryAcquireAccountSlot(ctx, accountID, account.Concurrency)
+					if isGuardAdmissionFailure(err) {
+						return nil, err
+					}
 					if err == nil && result.Acquired {
 						// 会话数量限制检查
 						if !s.checkAndRegisterSession(ctx, account, sessionHash) {
@@ -621,7 +660,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 					}
 
 					waitingCount, _ := s.concurrencyService.GetAccountWaitingCount(ctx, accountID)
-					if waitingCount < cfg.StickySessionMaxWaiting {
+					if waitingCount < cfg.StickySessionMaxWaiting && !guard.SkippedCandidate(ctx, accountID) {
 						// 会话数量限制检查（等待计划也需要占用会话配额）
 						if !s.checkAndRegisterSession(ctx, account, sessionHash) {
 							// 会话限制已满，继续到 Layer 2
@@ -731,6 +770,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		return nil, ErrNoAvailableAccounts
 	}
 
+	ctx = s.guardSessionCandidates(ctx, candidates, requestedModel, sessionHash)
 	accountLoads := make([]AccountWithConcurrency, 0, len(candidates))
 	for _, acc := range candidates {
 		accountLoads = append(accountLoads, AccountWithConcurrency{
@@ -778,6 +818,9 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 			}
 
 			result, err := s.tryAcquireAccountSlot(ctx, selected.account.ID, selected.account.Concurrency)
+			if isGuardAdmissionFailure(err) {
+				return nil, err
+			}
 			if err == nil && result.Acquired {
 				// 会话数量限制检查
 				if !s.checkAndRegisterSession(ctx, selected.account, sessionHash) {
@@ -805,6 +848,9 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 	// ============ Layer 3: 兜底排队 ============
 	s.sortCandidatesForFallback(candidates, preferOAuth, cfg.FallbackSelectionMode)
 	for _, acc := range candidates {
+		if guard.SkippedCandidate(ctx, acc.ID) {
+			continue
+		}
 		// 会话数量限制检查（等待计划也需要占用会话配额）
 		if !s.checkAndRegisterSession(ctx, acc, sessionHash) {
 			continue // 会话限制已满，尝试下一个账号
@@ -825,6 +871,9 @@ func (s *GatewayService) tryAcquireByLegacyOrder(ctx context.Context, candidates
 
 	for _, acc := range ordered {
 		result, err := s.tryAcquireAccountSlot(ctx, acc.ID, acc.Concurrency)
+		if isGuardAdmissionFailure(err) {
+			return nil, false, err
+		}
 		if err == nil && result.Acquired {
 			// 会话数量限制检查
 			if !s.checkAndRegisterSession(ctx, acc, sessionHash) {
@@ -1339,6 +1388,13 @@ func (s *GatewayService) isAccountInGroup(account *Account, groupID *int64) bool
 
 func (s *GatewayService) tryAcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int) (*AcquireResult, error) {
 	if s.concurrencyService == nil {
+		if runtime := guard.Default(); runtime != nil {
+			release, acquired, err := runtime.TrySlot(ctx, accountID)
+			if err != nil {
+				return nil, err
+			}
+			return &AcquireResult{Acquired: acquired, ReleaseFunc: release}, nil
+		}
 		return &AcquireResult{Acquired: true, ReleaseFunc: func() {}}, nil
 	}
 	return s.concurrencyService.AcquireAccountSlot(ctx, accountID, maxConcurrency)
@@ -2902,4 +2958,60 @@ func (s *GatewayService) isModelSupportedByAccount(account *Account, requestedMo
 	}
 	// 其他平台使用账户的模型支持检查
 	return account.IsModelSupported(requestedModel)
+}
+
+func (s *GatewayService) guardSchedulingContext(ctx context.Context, accounts []Account, groupID *int64, platform string, mixed bool, model string, excluded map[int64]struct{}, session string, stickyID int64) context.Context {
+	if guard.FromContext(ctx) == nil {
+		return ctx
+	}
+	rememberGuardAccountMetadata(ctx, accounts, model)
+	eligible := make([]*Account, 0, len(accounts))
+	upstreamCheck := s.needsUpstreamChannelRestrictionCheck(ctx, groupID)
+	for i := range accounts {
+		a := &accounts[i]
+		if _, skip := excluded[a.ID]; skip {
+			continue
+		}
+		sticky := a.ID == stickyID && session != ""
+		if !s.isAccountSchedulableForSelection(a) || !s.isGatewayAccountProfitEligible(ctx, a) || !s.gatewaySchedulingPlatformMatchesAccount(ctx, a, platform, mixed) || (model != "" && !s.gatewaySchedulingModelSupported(ctx, a, model)) || !s.isAccountSchedulableForModelSelection(ctx, a, model) || !s.isAccountSchedulableForQuota(a) || !s.isAccountSchedulableForWindowCost(ctx, a, sticky) || !s.isAccountSchedulableForRPM(ctx, a, sticky) {
+			continue
+		}
+		if upstreamCheck && s.isUpstreamModelRestrictedByChannel(ctx, *groupID, a, model) {
+			continue
+		}
+		eligible = append(eligible, a)
+	}
+	return s.guardSessionCandidates(ctx, eligible, model, session)
+}
+func (s *GatewayService) guardSessionCandidates(ctx context.Context, accounts []*Account, model, session string) context.Context {
+	if guard.FromContext(ctx) == nil {
+		return ctx
+	}
+	eligible := accounts
+	if s.sessionLimitCache != nil && session != "" {
+		ids := []int64{}
+		timeouts := map[int64]time.Duration{}
+		for _, a := range accounts {
+			if a.IsAnthropicOAuthOrSetupToken() && a.GetMaxSessions() > 0 {
+				ids = append(ids, a.ID)
+				timeouts[a.ID] = time.Duration(a.GetSessionIdleTimeoutMinutes()) * time.Minute
+			}
+		}
+		if len(ids) > 0 {
+			counts, err := s.sessionLimitCache.GetActiveSessionCountBatch(ctx, ids, timeouts)
+			if err == nil {
+				eligible = make([]*Account, 0, len(accounts))
+				for _, a := range accounts {
+					if a.IsAnthropicOAuthOrSetupToken() && a.GetMaxSessions() > 0 && counts[a.ID] >= a.GetMaxSessions() {
+						active, e := s.sessionLimitCache.IsSessionActive(ctx, a.ID, session)
+						if e == nil && !active {
+							continue
+						}
+					}
+					eligible = append(eligible, a)
+				}
+			}
+		}
+	}
+	return withGuardEligibleCandidates(ctx, eligible, model)
 }

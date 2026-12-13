@@ -252,7 +252,12 @@ func (h *AdminHandler) release(kind string) gin.HandlerFunc {
 		if kind == "quarantine" {
 			schedulable := false
 			if r.AccountSchedulable != nil {
-				schedulable = r.AccountSchedulable(c.Request.Context(), accountID)
+				var lookupErr error
+				schedulable, lookupErr = r.AccountSchedulable(c.Request.Context(), accountID)
+				if lookupErr != nil {
+					guardError(c, ErrUnavailable)
+					return
+				}
 				blocked, err := r.AccountQuarantined(c.Request.Context(), accountID)
 				schedulable = schedulable && err == nil && !blocked
 			}

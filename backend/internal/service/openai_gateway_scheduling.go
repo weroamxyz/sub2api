@@ -15,6 +15,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/domain"
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/gin-gonic/gin"
@@ -1257,36 +1258,60 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	}
 	ctx = withOpenAIImageSizeStickyAccount(ctx, stickyAccountID)
 	if s.concurrencyService == nil || !cfg.LoadBatchEnabled {
-		account, stickyHit, err := s.selectAccountForModelWithExclusionsStickyHit(ctx, groupID, platform, sessionHash, requestedModel, excludedIDs, requireCompact, stickyAccountID, requiredCapability, preferLowUpstreamRate)
-		if err != nil {
-			return nil, err
+		localExcluded := make(map[int64]struct{}, len(excludedIDs))
+		for id := range excludedIDs {
+			localExcluded[id] = struct{}{}
 		}
-		result, err := s.tryAcquireAccountSlot(ctx, account.ID, account.Concurrency)
-		if err == nil && result != nil && result.Acquired {
-			selection, selectErr := s.newAcquiredSelectionResult(ctx, groupID, account, result.ReleaseFunc)
-			return markStickySessionHit(selection, stickyHit), selectErr
-		}
-		if stickyAccountID > 0 && stickyAccountID == account.ID && s.concurrencyService != nil {
-			waitingCount, _ := s.concurrencyService.GetAccountWaitingCount(ctx, account.ID)
-			if waitingCount < cfg.StickySessionMaxWaiting {
-				selection, selectErr := s.newSelectionResult(ctx, groupID, account, false, nil, &AccountWaitPlan{
-					AccountID:      account.ID,
-					MaxConcurrency: account.Concurrency,
-					Timeout:        cfg.StickySessionWaitTimeout,
-					MaxWaiting:     cfg.StickySessionMaxWaiting,
-				})
-				return markStickySessionHit(selection, stickyHit), selectErr
+		var guardRows []Account
+		if guard.FromContext(ctx) != nil {
+			var err error
+			guardRows, err = s.listSchedulableAccounts(ctx, groupID, platform)
+			if err != nil {
+				return nil, err
 			}
 		}
-		selection, selectErr := s.newSelectionResult(ctx, groupID, account, false, nil, &AccountWaitPlan{
-			AccountID:      account.ID,
-			MaxConcurrency: account.Concurrency,
-			Timeout:        cfg.FallbackWaitTimeout,
-			MaxWaiting:     cfg.FallbackMaxWaiting,
-		})
-		return markStickySessionHit(selection, stickyHit), selectErr
+		for {
+			account, stickyHit, err := s.selectAccountForModelWithExclusionsStickyHit(ctx, groupID, platform, sessionHash, requestedModel, localExcluded, requireCompact, stickyAccountID, requiredCapability, preferLowUpstreamRate)
+			if err != nil {
+				return nil, err
+			}
+			if guard.FromContext(ctx) != nil {
+				ctx = s.guardSchedulingContext(ctx, guardRows, groupID, platform, requestedModel, localExcluded, requireCompact, requiredCapability)
+			}
+			ctx = withGuardSelectedAccount(ctx, account, requestedModel)
+			result, err := s.tryAcquireAccountSlot(ctx, account.ID, account.Concurrency)
+			if isGuardAdmissionFailure(err) {
+				return nil, err
+			}
+			if err == nil && result != nil && result.Acquired {
+				selection, selectErr := s.newAcquiredSelectionResult(ctx, groupID, account, result.ReleaseFunc)
+				return markStickySessionHit(selection, stickyHit), selectErr
+			}
+			if guard.SkippedCandidate(ctx, account.ID) {
+				localExcluded[account.ID] = struct{}{}
+				continue
+			}
+			if stickyAccountID > 0 && stickyAccountID == account.ID && s.concurrencyService != nil {
+				waitingCount, _ := s.concurrencyService.GetAccountWaitingCount(ctx, account.ID)
+				if waitingCount < cfg.StickySessionMaxWaiting && !guard.SkippedCandidate(ctx, account.ID) {
+					selection, selectErr := s.newSelectionResult(ctx, groupID, account, false, nil, &AccountWaitPlan{
+						AccountID:      account.ID,
+						MaxConcurrency: account.Concurrency,
+						Timeout:        cfg.StickySessionWaitTimeout,
+						MaxWaiting:     cfg.StickySessionMaxWaiting,
+					})
+					return markStickySessionHit(selection, stickyHit), selectErr
+				}
+			}
+			selection, selectErr := s.newSelectionResult(ctx, groupID, account, false, nil, &AccountWaitPlan{
+				AccountID:      account.ID,
+				MaxConcurrency: account.Concurrency,
+				Timeout:        cfg.FallbackWaitTimeout,
+				MaxWaiting:     cfg.FallbackMaxWaiting,
+			})
+			return markStickySessionHit(selection, stickyHit), selectErr
+		}
 	}
-
 	accounts, err := s.listSchedulableAccounts(ctx, groupID, platform)
 	if err != nil {
 		return nil, err
@@ -1302,6 +1327,8 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		_, excluded := excludedIDs[accountID]
 		return excluded
 	}
+
+	ctx = s.guardSchedulingContext(ctx, accounts, groupID, platform, requestedModel, excludedIDs, requireCompact, requiredCapability)
 
 	// ============ Layer 1: Sticky session ============
 	// A healthy sticky account whose bounded wait queue is full may be used as a
@@ -1335,6 +1362,9 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 						_ = s.deleteStickySessionAccountID(ctx, groupID, sessionHash)
 					} else {
 						result, err := s.tryAcquireAccountSlot(ctx, accountID, account.Concurrency)
+						if isGuardAdmissionFailure(err) {
+							return nil, err
+						}
 						if err == nil && result != nil && result.Acquired {
 							selection, selectErr := s.newAcquiredSelectionResult(ctx, groupID, account, result.ReleaseFunc)
 							if selectErr != nil {
@@ -1345,7 +1375,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 						}
 
 						waitingCount, _ := s.concurrencyService.GetAccountWaitingCount(ctx, accountID)
-						if waitingCount < cfg.StickySessionMaxWaiting {
+						if waitingCount < cfg.StickySessionMaxWaiting && !guard.SkippedCandidate(ctx, accountID) {
 							selection, selectErr := s.newSelectionResult(ctx, groupID, account, false, nil, &AccountWaitPlan{
 								AccountID:      accountID,
 								MaxConcurrency: account.Concurrency,
@@ -1414,6 +1444,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	if len(candidates) == 0 {
 		return nil, noAvailableOpenAISelectionError(requestedModel, false, filterStats.summary(""))
 	}
+	ctx = withGuardEligibleCandidates(ctx, candidates, requestedModel)
 	rateOrder := openAILegacyUpstreamRateOrder{}
 	if preferLowUpstreamRate {
 		rateOrder = newOpenAILegacyUpstreamRateOrder(candidates, time.Now(), s.openAIOAuthSchedulingRateMultiplier(ctx))
@@ -1504,6 +1535,9 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 				continue
 			}
 			result, err := s.tryAcquireAccountSlot(ctx, fresh.ID, fresh.Concurrency)
+			if isGuardAdmissionFailure(err) {
+				return nil, false, err
+			}
 			if err == nil && result != nil && result.Acquired {
 				selection, selectErr := s.newAcquiredSelectionResult(ctx, groupID, fresh, result.ReleaseFunc)
 				if selectErr != nil {
@@ -1543,6 +1577,9 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 				continue
 			}
 			result, err := s.tryAcquireAccountSlot(ctx, fresh.ID, fresh.Concurrency)
+			if isGuardAdmissionFailure(err) {
+				return nil, err
+			}
 			if err == nil && result != nil && result.Acquired {
 				selection, selectErr := s.newAcquiredSelectionResult(ctx, groupID, fresh, result.ReleaseFunc)
 				if selectErr != nil {
@@ -1581,6 +1618,9 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		candidates = prioritizeOpenAICompactAccounts(candidates)
 	}
 	for _, acc := range candidates {
+		if guard.SkippedCandidate(ctx, acc.ID) {
+			continue
+		}
 		fresh := s.resolveFreshSchedulableOpenAIAccount(ctx, acc, platform, requestedModel, false, requiredCapability)
 		if fresh == nil {
 			continue
@@ -1680,6 +1720,13 @@ func (s *OpenAIGatewayService) listSchedulableAccountsSinglePlatform(ctx context
 
 func (s *OpenAIGatewayService) tryAcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int) (*AcquireResult, error) {
 	if s.concurrencyService == nil {
+		if runtime := guard.Default(); runtime != nil {
+			release, acquired, err := runtime.TrySlot(ctx, accountID)
+			if err != nil {
+				return nil, err
+			}
+			return &AcquireResult{Acquired: acquired, ReleaseFunc: release}, nil
+		}
 		return &AcquireResult{Acquired: true, ReleaseFunc: func() {}}, nil
 	}
 	return s.concurrencyService.AcquireAccountSlot(ctx, accountID, maxConcurrency)
@@ -1910,4 +1957,28 @@ func (s *OpenAIGatewayService) schedulingConfig() config.GatewaySchedulingConfig
 		LoadBatchEnabled:         true,
 		SlotCleanupInterval:      30 * time.Second,
 	}
+}
+
+func (s *OpenAIGatewayService) guardSchedulingContext(ctx context.Context, accounts []Account, groupID *int64, platform, model string, excluded map[int64]struct{}, compact bool, capability OpenAIEndpointCapability) context.Context {
+	if guard.FromContext(ctx) == nil {
+		return ctx
+	}
+	rememberGuardAccountMetadata(ctx, accounts, model)
+	eligible := make([]*Account, 0, len(accounts))
+	needsUpstreamCheck := s.needsUpstreamChannelRestrictionCheck(ctx, groupID)
+	parentLookup := s.parentAccountLookup(ctx)
+	for i := range accounts {
+		a := &accounts[i]
+		if _, skip := excluded[a.ID]; skip {
+			continue
+		}
+		if !isOpenAICompatibleAccountEligibleForRequest(ctx, a, platform, model, compact, capability) || s.isOpenAIAccountRequestRuntimeBlocked(a, model) || !parentHealthyForShadow(a, parentLookup) {
+			continue
+		}
+		if needsUpstreamCheck && s.isUpstreamModelRestrictedByChannel(ctx, *groupID, a, model, compact) {
+			continue
+		}
+		eligible = append(eligible, a)
+	}
+	return withGuardEligibleCandidates(ctx, eligible, model)
 }

@@ -912,18 +912,26 @@ func TestApiKeyAuthWithSubscriptionGoogle_SubscriptionLimitExceededReturns429(t 
 
 func TestGoogleGuardIngress(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, path := range []string{"/v1beta/models/gemini-test:generateContent", "/antigravity/v1beta/models/gemini-test:streamGenerateContent"} {
+	for _, path := range []string{"/v1beta/models/gemini-4-neon:generateContent", "/v1beta/models/gemini-4-neon/generateContent", "/v1beta/models/gemini-4-neon:streamGenerateContent", "/v1beta/models/gemini-4-neon/streamGenerateContent", "/antigravity/v1beta/models/gemini-4-neon/streamGenerateContent"} {
 		t.Run(path, func(t *testing.T) {
 			cfg := guard.DefaultConfig("google-guard-test")
 			cfg.Enabled = true
 			runtime := guard.New(cfg, guard.NewStore(nil), nil)
 			guard.SetDefault(runtime)
 			t.Cleanup(func() { guard.SetDefault(nil) })
-			runtime.ResolvePlatform = func(context.Context, *int64, string, string, string) string { return "antigravity" }
+			group := &service.Group{ID: 4, Platform: service.PlatformGemini, Status: service.StatusActive, Hydrated: true}
+			runtime.ResolvePlatform = service.GuardPlatformResolver(guardGoogleGroupRepo{group: group}, nil)
+			runtime.ResolveAccount = func(context.Context, int64) (guard.Account, error) {
+				return guard.Account{ID: 1, Platform: "antigravity", Concurrency: 2}, nil
+			}
 			user := &service.User{ID: 7, Status: service.StatusActive, Concurrency: 3}
 			key := &service.APIKey{ID: 100, Key: "test-key", Name: "gateway", Status: service.StatusActive, User: user, UserID: user.ID}
+			key.GroupID, key.Group = &group.ID, group
 			svc := newTestAPIKeyService(fakeAPIKeyRepo{getByKey: func(context.Context, string) (*service.APIKey, error) { return key, nil }})
 			router := gin.New()
+			if strings.HasPrefix(path, "/antigravity/") {
+				router.Use(ForcePlatform(service.PlatformAntigravity))
+			}
 			router.Use(APIKeyAuthWithSubscriptionGoogle(svc, nil, &config.Config{RunMode: config.RunModeSimple}))
 			var tenantKey string
 			router.POST(path, func(c *gin.Context) {
@@ -931,11 +939,30 @@ func TestGoogleGuardIngress(t *testing.T) {
 				scope := guard.FromContext(c.Request.Context())
 				require.NotNil(t, scope)
 				require.Equal(t, "T1", scope.Tenant.Trust)
-				require.Equal(t, "gemini-test", scope.Model)
+				require.Equal(t, "gemini-4-neon", scope.Model)
 				for name := range c.Request.Header {
 					require.False(t, strings.HasPrefix(strings.ToLower(name), "x-sub2api-"))
 				}
 				tenantKey = scope.Tenant.Key
+				release, acquired, err := runtime.TrySlot(c.Request.Context(), 1)
+				if err != nil {
+					var denied *guard.DeniedError
+					require.ErrorAs(t, err, &denied)
+					c.Header("Retry-After", "3")
+					abortWithGoogleError(c, denied.Status, err.Error())
+					return
+				}
+				require.True(t, acquired)
+				leases, err := runtime.Leases.Snapshot(c.Request.Context())
+				require.NoError(t, err)
+				require.Len(t, leases, 1)
+				require.Equal(t, 1, leases[0].Inflight)
+				release()
+				runtime.LeaseBlocked(c.Request.Context(), guard.ErrBusy)
+				require.True(t, guard.NoReplay(c.Request.Context()))
+				_, acquired, err = runtime.TrySlot(c.Request.Context(), 1)
+				require.Error(t, err)
+				require.False(t, acquired)
 				c.JSON(200, gin.H{"ok": true})
 			})
 			req := httptest.NewRequest("POST", path, strings.NewReader(`{"contents":[]}`))
@@ -957,6 +984,89 @@ func TestGoogleGuardIngress(t *testing.T) {
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 			require.Equal(t, 429, body.Error.Code)
 			require.Equal(t, "RESOURCE_EXHAUSTED", body.Error.Status)
+		})
+	}
+}
+
+// Keep the real service resolver in the Google auth regression: gemini groups
+// can dispatch Antigravity accounts, and ForcePlatform must take precedence.
+type guardGoogleGroupRepo struct {
+	service.GroupRepository
+	group *service.Group
+}
+
+func (r guardGoogleGroupRepo) GetByIDLite(context.Context, int64) (*service.Group, error) {
+	return r.group, nil
+}
+
+func TestGoogleAuthEarlyReturnsStripInternalHeaders(t *testing.T) {
+	for _, name := range []string{"missing", "invalid", "lookup_error", "disabled", "ip_acl", "missing_user", "inactive_user", "deleted_group", "disabled_group", "exclusive_group", "oversized", "normal"} {
+		t.Run(name, func(t *testing.T) {
+			cfg := guard.DefaultConfig("strip-auth")
+			cfg.Enabled = true
+			runtime := guard.New(cfg, guard.NewStore(nil), nil)
+			guard.SetDefault(runtime)
+			t.Cleanup(func() { guard.SetDefault(nil) })
+			groupID := int64(2)
+			key := &service.APIKey{ID: 1, Key: "key", Status: service.StatusActive, UserID: 1, User: &service.User{ID: 1, Status: service.StatusActive}}
+			want := 401
+			switch name {
+			case "lookup_error":
+				want = 500
+			case "disabled":
+				key.Status = service.StatusDisabled
+			case "ip_acl":
+				key.IPWhitelist = []string{"10.0.0.1"}
+				want = 403
+			case "missing_user":
+				key.User = nil
+			case "inactive_user":
+				key.User.Status = service.StatusDisabled
+			case "deleted_group":
+				key.GroupID = &groupID
+				want = 403
+			case "disabled_group":
+				key.GroupID = &groupID
+				key.Group = &service.Group{ID: groupID, Hydrated: true, Status: service.StatusDisabled}
+				want = 403
+			case "exclusive_group":
+				key.GroupID = &groupID
+				key.Group = &service.Group{ID: groupID, Hydrated: true, Status: service.StatusActive, IsExclusive: true}
+				want = 403
+			case "oversized":
+				want = 413
+			case "normal":
+				want = 200
+			}
+			svc := newTestAPIKeyService(fakeAPIKeyRepo{getByKey: func(context.Context, string) (*service.APIKey, error) {
+				if name == "invalid" {
+					return nil, service.ErrAPIKeyNotFound
+				}
+				if name == "lookup_error" {
+					return nil, errors.New("database unavailable")
+				}
+				return key, nil
+			}})
+			router := gin.New()
+			router.Use(APIKeyAuthWithSubscriptionGoogle(svc, nil, &config.Config{RunMode: config.RunModeSimple}))
+			path := "/v1beta/models/gemini:generateContent"
+			router.POST(path, func(c *gin.Context) { c.Status(200) })
+			body := `{}`
+			if name == "oversized" {
+				body = strings.Repeat("x", (32<<20)+1)
+			}
+			req := httptest.NewRequest("POST", path, strings.NewReader(body))
+			if name != "missing" {
+				req.Header.Set("x-goog-api-key", "key")
+			}
+			req.Header.Set("X-Sub2API-Tenant-ID", "A")
+			req.Header["x-sub2api-spoof"] = []string{"internal"}
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			require.Equal(t, want, rec.Code, rec.Body.String())
+			for header := range req.Header {
+				require.False(t, strings.HasPrefix(strings.ToLower(header), "x-sub2api-"))
+			}
 		})
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"golang.org/x/sync/singleflight"
 )
@@ -443,6 +444,25 @@ func (s *defaultOpenAIAccountScheduler) Select(
 		req.RequirePrivacySet = true
 	}
 	ctx = withOpenAIImageSizeStickyAccount(withOpenAIImageSizeStickyAccount(ctx, req.StickyAccountID), req.StickyPreviousAccountID)
+	if guard.FromContext(ctx) != nil {
+		rows, e := s.service.listSchedulableAccounts(ctx, req.GroupID, req.Platform)
+		if e != nil {
+			return nil, decision, e
+		}
+		rememberGuardAccountMetadata(ctx, rows, req.RequestedModel)
+		eligible := make([]*Account, 0, len(rows))
+		for i := range rows {
+			a := &rows[i]
+			if _, skip := req.ExcludedIDs[a.ID]; skip {
+				continue
+			}
+			if !a.IsSchedulable() || !openAISchedulingPlatformMatchesAccount(ctx, a, req.Platform) || !a.IsOpenAICompatible() || !s.isAccountRequestCompatible(ctx, a, req) || !s.isAccountTransportCompatible(a, req.RequiredTransport) {
+				continue
+			}
+			eligible = append(eligible, a)
+		}
+		ctx = withGuardEligibleCandidates(ctx, eligible, req.RequestedModel)
+	}
 	start := time.Now()
 	// 命名返回值保证 defer 写入的耗时同时返回给调用方。
 	defer func() {
@@ -601,8 +621,9 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		)
 		return nil, true, nil
 	}
+	ctx = withGuardSelectedAccount(ctx, account, req.RequestedModel)
 	result, acquireErr := s.service.tryAcquireAccountSlot(ctx, accountID, account.Concurrency)
-	if acquireErr != nil && req.DisableStickyEscape {
+	if isGuardAdmissionFailure(acquireErr) || (acquireErr != nil && req.DisableStickyEscape) {
 		return nil, false, acquireErr
 	}
 	if acquireErr == nil && result != nil && result.Acquired {
@@ -614,6 +635,10 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 			Acquired:    true,
 			ReleaseFunc: result.ReleaseFunc,
 		}), false, nil
+	}
+
+	if guard.SkippedCandidate(ctx, accountID) {
+		return nil, false, nil
 	}
 
 	cfg := s.service.schedulingConfig()
@@ -1349,7 +1374,7 @@ func (s *defaultOpenAIAccountScheduler) tryFallbackToWeightedSticky(
 				ReleaseFunc: result.ReleaseFunc,
 			}), nil
 		}
-		if s.service.concurrencyService != nil {
+		if s.service.concurrencyService != nil && !guard.SkippedCandidate(ctx, account.ID) {
 			cfg := s.service.schedulingConfig()
 			return attachSelectionProfitGate(ctx, &AccountSelectionResult{
 				Account: account,
@@ -1473,6 +1498,7 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 	}
 
 	filterStats := openAISelectionFilterStats{pool: len(accounts)}
+	rememberGuardAccountMetadata(ctx, accounts, req.RequestedModel)
 	filtered := make([]*Account, 0, len(accounts))
 	loadReq := make([]AccountWithConcurrency, 0, len(accounts))
 	for i := range accounts {
@@ -1521,6 +1547,7 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 		return nil, 0, 0, 0, noAvailableOpenAISelectionError(req.RequestedModel, false, filterStats.summary(""))
 	}
 
+	ctx = withGuardEligibleCandidates(ctx, filtered, req.RequestedModel)
 	loadMap := map[int64]*AccountLoadInfo{}
 	if s.service.concurrencyService != nil {
 		if batchLoad, loadErr := s.service.concurrencyService.GetAccountsLoadBatch(ctx, loadReq); loadErr == nil {
@@ -1755,6 +1782,9 @@ func (s *defaultOpenAIAccountScheduler) finishLoadBalanceSelectionFallback(
 			}
 			if req.RequireCompact && openAICompactSupportTier(fresh) == 0 {
 				compactBlocked = true
+				continue
+			}
+			if guard.SkippedCandidate(ctx, fresh.ID) {
 				continue
 			}
 			return attachSelectionProfitGate(ctx, &AccountSelectionResult{

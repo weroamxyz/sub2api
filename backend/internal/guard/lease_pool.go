@@ -13,6 +13,8 @@ import (
 )
 
 var ErrBusy = errors.New("tenant lease pool busy")
+var errSkipCandidate = errors.New("try another lease candidate")
+var ErrAccountUnavailable = errors.New("upstream account or configured proxy unavailable")
 var ErrUnavailable = errors.New("guard coordination unavailable")
 
 type Lease struct {
@@ -59,9 +61,10 @@ const leaseKey = "guard:{leases}:accounts"
 // Admission metadata is request/model specific. Ownership and counters are read
 // atomically below; this snapshot never grants access to another tenant's slot.
 type leaseAdmission struct {
-	Capacities map[string]int  `json:"capacities"`
-	Ignore     map[string]bool `json:"ignore"`
-	Expire     map[string]bool `json:"expire"`
+	OwnedCapacities map[string]int  `json:"owned_capacities"`
+	PoolCandidates  map[string]int  `json:"pool_candidates"`
+	Ignore          map[string]bool `json:"ignore"`
+	Expire          map[string]bool `json:"expire"`
 }
 type leaseAdmissionKey struct{}
 
@@ -74,21 +77,23 @@ for i=1,#rows,2 do
  if l.platform==platform then
   if l.tenant_key==tenant and admission.expire[key] and l.inflight==0 then l.last=now-ttl;redis.call('HSET',KEYS[1],key,cjson.encode(l)) end
   local active=l.inflight>0 or now-l.last<ttl
-  if active then ownerCounts[l.tenant_key]=(ownerCounts[l.tenant_key] or 0)+1 end
+  if active and not admission.expire[key] then ownerCounts[l.tenant_key]=(ownerCounts[l.tenant_key] or 0)+1 end
   if l.tenant_key==tenant then
    count=count+l.inflight
    if active and not admission.ignore[key] then
     healthy=healthy+1
-    local capacity=admission.capacities[key]
+    local capacity=admission.owned_capacities[key]
     if capacity and (capacity<=0 or l.inflight<capacity) then spare=true end
    end
   end
  end
 end
 if count>=cap then return '' end
-local owned=nil;local free=nil;local victim=nil;local victimExtra=false
+local owned=nil;local free=nil;local victim=nil;local victimExtra=false;local hasOwnedCandidate=false;local betterAlternative=false
 for _,id in ipairs(candidates) do
- local key=tostring(id);local l=leases[key];local capacity=admission.capacities[key] or meta[key].capacity
+ local key=tostring(id);local l=leases[key]
+ if l and l.tenant_key==tenant and (l.inflight>0 or now-l.last<ttl) then hasOwnedCandidate=true end
+ local capacity=admission.pool_candidates[key] or meta[key].capacity
  if not admission.ignore[key] and (not l or capacity<=0 or l.inflight<capacity) then
   if l and l.tenant_key==tenant and (l.inflight>0 or now-l.last<ttl) then owned=owned or {id,l}
   elseif not l or (l.inflight==0 and now-l.last>=ttl) then free=free or {id,l}
@@ -100,20 +105,20 @@ for _,id in ipairs(candidates) do
 end
 -- A single-candidate scheduler call must respect alternatives atomically too.
 if victim then
- for key,capacity in pairs(admission.capacities) do
+ for key,capacity in pairs(admission.pool_candidates) do
   local id=tonumber(key);local l=leases[key]
   if not admission.ignore[key] and id~=victim[1] then
-   if not l or (l.inflight==0 and now-l.last>=ttl) then victim=nil;break end
+   if not l or (l.inflight==0 and now-l.last>=ttl) then victim=nil;betterAlternative=true;break end
    if l.tenant_key~=tenant and l.inflight==0 and now-l.last>=reclaim then
     local extra=(ownerCounts[l.tenant_key] or 0)>1
-    if (extra and not victimExtra) or (extra==victimExtra and (l.last<victim[2].last or (l.last==victim[2].last and id<victim[1]))) then victim=nil;break end
+    if (extra and not victimExtra) or (extra==victimExtra and (l.last<victim[2].last or (l.last==victim[2].last and id<victim[1]))) then victim=nil;betterAlternative=true;break end
    end
   end
  end
 end
 local chosen=owned
 if not chosen and not spare and healthy<maxAccounts then chosen=free;if not chosen and healthy==0 then chosen=victim end end
-if not chosen then return '' end
+if not chosen then if betterAlternative or (healthy>0 and not hasOwnedCandidate) then return 'skip' end;return '' end
 local id=chosen[1];local old=chosen[2];local epoch=1
 if old then epoch=old.epoch;if old.tenant_key~=tenant or (old.inflight==0 and now-old.last>=ttl) then epoch=epoch+1 end end
 local l=old
@@ -132,6 +137,9 @@ func (p *LeasePool) Acquire(ctx context.Context, t Tenant, accounts []Account) (
 		ticket, err := p.try(ctx, t, accounts, token)
 		if err == nil {
 			return ticket, nil
+		}
+		if errors.Is(err, errSkipCandidate) {
+			return ticket, ErrBusy
 		}
 		if !errors.Is(err, ErrBusy) {
 			return ticket, err
@@ -156,7 +164,7 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 		}
 	}
 	admission, ok := ctx.Value(leaseAdmissionKey{}).(leaseAdmission)
-	if p.Prepare != nil {
+	if !ok && p.Prepare != nil {
 		var err error
 		admission, err = p.Prepare(ctx, t, accounts)
 		if err != nil {
@@ -165,9 +173,10 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 		ok = true
 	}
 	if !ok {
-		admission = leaseAdmission{Capacities: map[string]int{}, Ignore: map[string]bool{}, Expire: map[string]bool{}}
+		admission = leaseAdmission{OwnedCapacities: map[string]int{}, PoolCandidates: map[string]int{}, Ignore: map[string]bool{}, Expire: map[string]bool{}}
 		for _, a := range accounts {
-			admission.Capacities[strconv.FormatInt(a.ID, 10)] = a.Concurrency
+			admission.PoolCandidates[strconv.FormatInt(a.ID, 10)] = a.Concurrency
+			admission.OwnedCapacities[strconv.FormatInt(a.ID, 10)] = a.Concurrency
 		}
 	}
 	maxAccounts := 1
@@ -189,6 +198,9 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 		out, err := acquireLease.Run(ctx, p.Redis, []string{leaseKey}, now.UnixMilli(), idleTTL.Milliseconds(), reclaimIdle.Milliseconds(), p.tenantCap(platform), t.Key, token, string(b), string(m), t.Label, t.Trust, platform, maxAccounts, string(admissionJSON)).Text()
 		if err != nil {
 			return LeaseTicket{}, ErrUnavailable
+		}
+		if out == "skip" {
+			return LeaseTicket{}, errSkipCandidate
 		}
 		if out == "" {
 			return LeaseTicket{}, ErrBusy
@@ -217,14 +229,14 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 			l.LastActivityAt = now.Add(-idleTTL)
 		}
 		active := l.Inflight > 0 || now.Sub(l.LastActivityAt) < idleTTL
-		if active {
+		if active && !admission.Expire[key] {
 			ownerCounts[l.TenantKey]++
 		}
 		if l.TenantKey == t.Key {
 			count += l.Inflight
 			if active && !admission.Ignore[key] {
 				healthy++
-				if capacity, ok := admission.Capacities[key]; ok && (capacity <= 0 || l.Inflight < capacity) {
+				if capacity, ok := admission.OwnedCapacities[key]; ok && (capacity <= 0 || l.Inflight < capacity) {
 					spare = true
 				}
 			}
@@ -235,11 +247,15 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 	}
 	var owned, free, victim *Account
 	victimExtra := false
+	hasOwnedCandidate, betterAlternative := false, false
 	for i := range accounts {
 		a := &accounts[i]
 		key := strconv.FormatInt(a.ID, 10)
 		l := p.leases[a.ID]
-		capacity, ok := admission.Capacities[key]
+		if l != nil && l.TenantKey == t.Key && (l.Inflight > 0 || now.Sub(l.LastActivityAt) < idleTTL) {
+			hasOwnedCandidate = true
+		}
+		capacity, ok := admission.PoolCandidates[key]
 		if !ok {
 			capacity = a.Concurrency
 		}
@@ -265,7 +281,7 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 	// Reject an inferior pressure victim even when the scheduler supplies one ID.
 	if victim != nil {
 		current := p.leases[victim.ID]
-		for key := range admission.Capacities {
+		for key := range admission.PoolCandidates {
 			id, _ := strconv.ParseInt(key, 10, 64)
 			l := p.leases[id]
 			if admission.Ignore[key] || id == victim.ID {
@@ -273,12 +289,14 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 			}
 			if l == nil || (l.Inflight == 0 && now.Sub(l.LastActivityAt) >= idleTTL) {
 				victim = nil
+				betterAlternative = true
 				break
 			}
 			if l.TenantKey != t.Key && l.Inflight == 0 && now.Sub(l.LastActivityAt) >= reclaimIdle {
 				extra := ownerCounts[l.TenantKey] > 1
 				if (extra && !victimExtra) || (extra == victimExtra && (l.LastActivityAt.Before(current.LastActivityAt) || (l.LastActivityAt.Equal(current.LastActivityAt) && id < current.AccountID))) {
 					victim = nil
+					betterAlternative = true
 					break
 				}
 			}
@@ -292,6 +310,9 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 		}
 	}
 	if chosen == nil {
+		if betterAlternative || (healthy > 0 && !hasOwnedCandidate) {
+			return LeaseTicket{}, errSkipCandidate
+		}
 		return LeaseTicket{}, ErrBusy
 	}
 	l := p.leases[chosen.ID]
@@ -369,28 +390,12 @@ func (p *LeasePool) Snapshot(ctx context.Context) ([]Lease, error) {
 	return active, nil
 }
 
-// Eligible is advisory scheduling; Acquire is the atomic dispatch fence.
+// Eligible checks ownership only. Capacity, model health, borrowing limits and
+// pressure priority are enforced by try; this advisory check never pins one ID.
 func (p *LeasePool) Eligible(ctx context.Context, t Tenant, id int64) bool {
 	leases, err := p.Snapshot(ctx)
 	if err != nil {
 		return false
-	}
-	platform := ""
-	for _, l := range leases {
-		if l.AccountID == id {
-			platform = l.Platform
-			break
-		}
-	}
-	owned := int64(0)
-	for _, l := range leases {
-		if l.TenantKey == t.Key && l.Platform == platform {
-			owned = l.AccountID
-			break
-		}
-	}
-	if owned != 0 {
-		return owned == id
 	}
 	for _, l := range leases {
 		if l.AccountID == id {

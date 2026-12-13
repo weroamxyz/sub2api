@@ -91,7 +91,7 @@ func TestAdminFrontendContract(t *testing.T) {
 	request("release_deny", "POST", "denies/deny-contract/release", body, 200)
 	request("clear_taint", "POST", "taints/"+taints[0].ID+"/clear", body, 200)
 	// A release may leave the account unschedulable for another administrator policy.
-	r.AccountSchedulable = func(context.Context, int64) bool { return false }
+	r.AccountSchedulable = func(context.Context, int64) (bool, error) { return false, nil }
 	request("release_quarantine", "POST", "account-quarantines/quarantine-contract/release", body, 200)
 	request("version_conflict", "POST", "denies/deny-contract/release", body, 409)
 	for i, reason := range []string{"  ", "ab", "好", strings.Repeat("字", 1001)} {

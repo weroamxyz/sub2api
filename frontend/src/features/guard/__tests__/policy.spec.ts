@@ -3,7 +3,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en/admin/guard'
 import Panel from '../components/PolicyCenterPanel.vue'
-import { applyPreset, importPolicyPack, cloneDraft, canSaveShutdown, validLeaseDurations, parseTrustedKeyIDs } from '../policyModel'
+import { applyPreset, importPolicyPack, cloneDraft, canSaveShutdown, validLeaseDurations, validActiveLeases, parseTrustedKeyIDs } from '../policyModel'
 import type { PolicyDocument, PlatformPolicy, PolicyRule, PolicyValidationResult } from '../policyTypes'
 const api = vi.hoisted(() => ({
   getPolicy: vi.fn(),
@@ -473,4 +473,33 @@ it('defaults legacy max accounts to one and bounds account borrowing', () => {
  for(const p of Object.values(restored.platforms)) expect(p.thresholds.max_accounts_per_tenant).toBe(1)
  for(const n of [1,2,3,100]) expect(validLeaseDurations({...source.platforms.antigravity.thresholds,max_accounts_per_tenant:n})).toBe(true)
  for(const n of [0,-1,101,1.5]) expect(validLeaseDurations({...source.platforms.antigravity.thresholds,max_accounts_per_tenant:n})).toBe(false)
+})
+
+it('validates account limits even during global or platform shutdown without requiring old rule compilation', () => {
+ for (const globalEnabled of [false,true]) {
+  for (const platformEnabled of [false,true]) {
+   for (const limit of [0,-1,101,1.5,1,100]) {
+    const draft=cloneDraft(policy())
+    draft.enabled=globalEnabled
+    draft.platforms.antigravity.enabled=platformEnabled
+    draft.platforms.antigravity.thresholds.max_accounts_per_tenant=limit
+    expect(validActiveLeases(draft)).toBe(Number.isInteger(limit) && limit>=1 && limit<=100)
+   }
+  }
+ }
+ const saved=cloneDraft(policy()), draft=cloneDraft(policy())
+ draft.enabled=false
+ draft.platforms.antigravity.rules=[{...rule(false),match_type:'regex',pattern:'['}]
+ expect(canSaveShutdown(draft,saved)).toBe(true)
+ expect(validActiveLeases(draft)).toBe(true)
+})
+it('keeps shutdown save disabled for an explicit invalid account limit', async () => {
+ const source=policy()
+ source.enabled=false
+ source.platforms.antigravity.thresholds.max_accounts_per_tenant=0
+ api.getPolicy.mockResolvedValue(source)
+ const w=await render()
+ await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('emergency shutdown')
+ expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
+ expect(api.save).not.toHaveBeenCalled()
 })

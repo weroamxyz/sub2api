@@ -2,6 +2,9 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"io"
 	"net/http"
 	"os"
@@ -185,5 +188,103 @@ func TestGuardRedisLeaseReleasedAtEOFAndClose(t *testing.T) {
 			require.Len(t, leases, 1)
 			assert.Zero(t, leases[0].Inflight)
 		})
+	}
+}
+
+// List/GetByIDs already hydrate proxies. Guard must consume that snapshot rather
+// than re-fetching every account and proxy while considering unrelated candidates.
+type guardAdmissionAccounts struct {
+	service.AccountRepository
+	rows                            []service.Account
+	getCalls, batchCalls, listCalls int
+	failure                         error
+}
+
+func (r *guardAdmissionAccounts) GetByID(_ context.Context, id int64) (*service.Account, error) {
+	r.getCalls++
+	if r.failure != nil {
+		return nil, r.failure
+	}
+	for i := range r.rows {
+		if r.rows[i].ID == id {
+			return &r.rows[i], nil
+		}
+	}
+	return nil, service.ErrAccountNotFound
+}
+func (r *guardAdmissionAccounts) GetByIDs(_ context.Context, ids []int64) ([]*service.Account, error) {
+	r.batchCalls++
+	if r.failure != nil {
+		return nil, r.failure
+	}
+	out := []*service.Account{}
+	for i := range r.rows {
+		for _, id := range ids {
+			if r.rows[i].ID == id {
+				out = append(out, &r.rows[i])
+			}
+		}
+	}
+	return out, nil
+}
+func (r *guardAdmissionAccounts) ListSchedulableByPlatform(context.Context, string) ([]service.Account, error) {
+	r.listCalls++
+	return r.rows, r.failure
+}
+func TestGuardUpstreamLoadedPoolAndMissingOwnedMetadata(t *testing.T) {
+	ctx := context.Background()
+	proxyID := int64(10)
+	repo := &guardAdmissionAccounts{rows: []service.Account{
+		{ID: 1, Platform: "antigravity", Status: service.StatusActive, Schedulable: true, Concurrency: 2, Type: service.AccountTypeAPIKey, ProxyID: &proxyID},
+		{ID: 2, Platform: "antigravity", Status: service.StatusActive, Schedulable: true, Concurrency: 2, Type: service.AccountTypeAPIKey},
+		{ID: 3, Platform: "antigravity", Status: service.StatusActive, Schedulable: true, Concurrency: 2, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"model_mapping": map[string]any{"other-model": "other-model"}}},
+	}}
+	upstream := ProvideGuardHTTPUpstream(&config.Config{RunMode: config.RunModeSimple}, nil, nil, repo, nil, nil, nil).(*guardUpstream)
+	r := upstream.guard
+	r.Config.Enabled = true
+	t.Cleanup(func() { guard.SetDefault(nil) })
+	pool, err := r.PoolCandidates(ctx, "antigravity", nil, "gemini-2.5-pro")
+	require.NoError(t, err)
+	require.Len(t, pool, 3)
+	require.False(t, pool[0].Availability.Global, "one broken proxy is unavailable without breaking the entire pool")
+	require.False(t, pool[2].Availability.Model, "fallback candidate list must respect model_mapping")
+	require.Equal(t, 2, pool[1].Concurrency)
+	require.Equal(t, 1, repo.listCalls)
+	require.Zero(t, repo.getCalls)
+	scope := r.Begin(http.Header{"X-Sub2api-Tenant-Id": []string{"A"}}, []byte(`{"contents":[]}`), 1, "key", "/v1beta/models/gemini-2.5-pro/generateContent")
+	ctx = guard.WithEligibleCandidates(guard.WithScope(ctx, scope), pool)
+	release, acquired, err := r.TrySlot(ctx, 2)
+	require.NoError(t, err)
+	require.True(t, acquired)
+	release()
+	require.Zero(t, repo.getCalls)
+	require.Zero(t, repo.batchCalls, "loaded candidates need no point/batch account lookup")
+	_, err = r.ResolveAccount(ctx, 99)
+	require.ErrorIs(t, err, guard.ErrAccountUnavailable)
+	repo.failure = errors.New("database offline")
+	_, err = r.ResolveAccount(ctx, 2)
+	require.ErrorIs(t, err, guard.ErrUnavailable)
+	_, err = r.ResolveAccounts(ctx, []int64{2}, "gemini-2.5-pro")
+	require.ErrorIs(t, err, guard.ErrUnavailable)
+	_, err = r.AccountSchedulable(ctx, 2)
+	require.ErrorIs(t, err, guard.ErrUnavailable)
+	_, err = r.AccountSchedulableForModel(ctx, 2, "gemini-2.5-pro")
+	require.ErrorIs(t, err, guard.ErrUnavailable)
+}
+
+func TestGuardSchedulerProjectionRetainsProxyHealthWithoutSecrets(t *testing.T) {
+	id := int64(5)
+	for _, healthy := range []bool{false, true} {
+		a := service.Account{ID: 1, Platform: "antigravity", Status: service.StatusActive, Schedulable: true, Concurrency: 2, ProxyID: &id}
+		if healthy {
+			a.Proxy = &service.Proxy{ID: id, Host: "proxy.internal", Port: 8080, Username: "private-user", Password: "private-password"}
+		}
+		projected := buildSchedulerMetadataAccount(a)
+		require.NotNil(t, projected.GuardProxyAvailable)
+		require.Equal(t, healthy, *projected.GuardProxyAvailable)
+		require.Nil(t, projected.Proxy)
+		require.Nil(t, projected.ProxyID)
+		metadata := service.GuardAccountForModel(context.Background(), &projected, "gemini-2.5-pro")
+		require.Equal(t, healthy, metadata.Availability.Global)
 	}
 }

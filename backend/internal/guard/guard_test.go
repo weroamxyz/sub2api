@@ -601,7 +601,7 @@ func TestCompletedIdenticalWSTurnsAreCountedOnceEach(t *testing.T) {
 func TestAdminDenyAndAccountQuarantineReleaseContracts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := testRuntime()
-	r.AccountSchedulable = func(context.Context, int64) bool { return true }
+	r.AccountSchedulable = func(context.Context, int64) (bool, error) { return true, nil }
 	SetDefault(r)
 	defer SetDefault(nil)
 	g := gin.New()
@@ -692,12 +692,12 @@ func TestPlanBLeaseParity(t *testing.T) {
 					b := Account{ID: 2, Platform: platform, Concurrency: 2}
 					c := Account{ID: 3, Platform: platform, Concurrency: 1}
 					one, two, three := Tenant{Key: "A"}, Tenant{Key: "B"}, Tenant{Key: "C"}
-					admission := leaseAdmission{Capacities: map[string]int{"1": 2, "2": 2, "3": 1}, Ignore: map[string]bool{}, Expire: map[string]bool{}}
+					admission := leaseAdmission{OwnedCapacities: map[string]int{"1": 2, "2": 2, "3": 1}, PoolCandidates: map[string]int{"1": 2, "2": 2, "3": 1}, Ignore: map[string]bool{}, Expire: map[string]bool{}}
 					ctx = context.WithValue(ctx, leaseAdmissionKey{}, admission)
 					first, err := pool.try(ctx, one, []Account{a}, "a1")
 					require.NoError(t, err)
 					_, err = pool.try(ctx, one, []Account{b}, "a2")
-					assert.ErrorIs(t, err, ErrBusy, "reuse primary before borrowing")
+					assert.ErrorIs(t, err, errSkipCandidate, "reuse primary before borrowing")
 					second, err := pool.try(ctx, one, []Account{a}, "a2")
 					require.NoError(t, err)
 					third, err := pool.try(ctx, one, []Account{b}, "a3")
@@ -709,7 +709,7 @@ func TestPlanBLeaseParity(t *testing.T) {
 					_, err = pool.try(ctx, two, []Account{b}, "b1")
 					assert.ErrorIs(t, err, ErrBusy, "never steal inflight")
 					_, err = pool.try(ctx, one, []Account{c}, "a4")
-					assert.ErrorIs(t, err, ErrBusy, "max accounts")
+					assert.ErrorIs(t, err, errSkipCandidate, "max accounts")
 					held, err := pool.try(ctx, three, []Account{c}, "c1")
 					require.NoError(t, err)
 					require.NoError(t, pool.Release(ctx, held))
@@ -717,13 +717,13 @@ func TestPlanBLeaseParity(t *testing.T) {
 					// A is at max; even after ignoring its secondary it cannot steal C's warm sole account.
 					admission.Ignore["2"] = true
 					_, err = pool.try(ctx, one, []Account{c}, "a4")
-					assert.ErrorIs(t, err, ErrBusy, "additional account cannot pressure reclaim")
+					assert.ErrorIs(t, err, errSkipCandidate, "additional account cannot pressure reclaim")
 					delete(admission.Ignore, "2")
 					require.NoError(t, pool.Release(ctx, third))
 					now = now.Add(cfg.ReclaimIdle)
 					// C's sole account is older; B must still reclaim A's extra first.
 					_, err = pool.try(ctx, two, []Account{c}, "inferior-victim")
-					assert.ErrorIs(t, err, ErrBusy, "single-candidate call cannot steal sole account before an extra")
+					assert.ErrorIs(t, err, errSkipCandidate, "single-candidate call cannot steal sole account before an extra")
 					reclaimed, err := pool.try(ctx, two, []Account{c, b}, "b1")
 					require.NoError(t, err)
 					assert.Equal(t, b.ID, reclaimed.AccountID)
@@ -777,10 +777,15 @@ func TestPlanBUnavailablePinnedAccount(t *testing.T) {
 					}
 					return b, nil
 				}
-				r.AccountSchedulable = func(_ context.Context, id int64) bool {
-					return !(bad && id == 1 && reason != "model" && reason != "quarantine")
+				r.AccountSchedulable = func(_ context.Context, id int64) (bool, error) {
+					if bad && reason == "metadata_error" && id == 1 {
+						return false, ErrUnavailable
+					}
+					return !(bad && id == 1 && reason != "model" && reason != "quarantine"), nil
 				}
-				r.AccountSchedulableForModel = func(_ context.Context, id int64, model string) bool { return !(bad && id == 1 && model == "limited") }
+				r.AccountSchedulableForModel = func(_ context.Context, id int64, model string) (bool, error) {
+					return !(bad && id == 1 && model == "limited"), nil
+				}
 				r.PoolCandidates = func(context.Context, string, *int64, string) ([]Account, error) { return []Account{a, b}, nil }
 				ctx, s := scopeFor(r, "A", "normal")
 				s.Model = "limited"
@@ -914,6 +919,228 @@ func TestGoogleIngressPolicyErrorContract(t *testing.T) {
 				}
 				assert.Empty(t, req.Header.Get("X-Sub2API-Tenant-ID"))
 			})
+		}
+	}
+}
+
+func TestPlanBAdmissionRegressionMemoryAndRedis(t *testing.T) {
+	for _, backend := range []string{"memory", "redis"} {
+		t.Run(backend, func(t *testing.T) {
+			var client *redis.Client
+			if backend == "redis" {
+				addr := os.Getenv("GUARD_TEST_REDIS_ADDR")
+				if addr == "" {
+					t.Skip("requires real Redis")
+				}
+				client = redis.NewClient(&redis.Options{Addr: addr})
+				t.Cleanup(func() { _ = client.Close() })
+				require.NoError(t, client.Ping(context.Background()).Err())
+			}
+			for _, scenario := range []string{"loaded_pool_no_n_plus_one", "unrelated_invalid_proxy", "deleted_owned", "invalid_proxy_owned", "owned_batch_database_error", "schedulability_database_error", "simple_empty_pool_spare", "fallback_pool_spare", "excluded_alternative", "unsupported_model_alternative"} {
+				t.Run(scenario, func(t *testing.T) {
+					if client != nil {
+						require.NoError(t, client.Del(context.Background(), leaseKey).Err())
+					}
+					r := testRuntime()
+					r.Leases.Redis = client
+					r.Config.WaitTimeout = 2 * time.Second
+					r.Leases.Config.WaitTimeout = r.Config.WaitTimeout
+					r.Leases.DynamicMaxAccounts = func(string) int { return 2 }
+					now := time.Unix(1700000000, 0)
+					r.Leases.Now = func() time.Time { return now }
+					a := Account{ID: 1, Platform: "antigravity", Concurrency: 2, Availability: &AccountAvailability{Global: true, Model: true}}
+					b := Account{ID: 2, Platform: "antigravity", Concurrency: 2, Availability: &AccountAvailability{Global: true, Model: true}}
+					ctx, scope := scopeFor(r, "A", "question")
+					scope.Model = "gemini-test"
+					r.ResolveAccount = func(_ context.Context, id int64) (Account, error) {
+						if id == 1 {
+							return a, nil
+						}
+						return b, nil
+					}
+					r.AccountSchedulable = func(context.Context, int64) (bool, error) {
+						t.Error("loaded pool caused per-account DB lookup")
+						return false, ErrUnavailable
+					}
+					r.AccountSchedulableForModel = func(context.Context, int64, string) (bool, error) {
+						t.Error("loaded pool caused per-model DB lookup")
+						return false, ErrUnavailable
+					}
+					r.PoolCandidates = func(context.Context, string, *int64, string) ([]Account, error) { return []Account{a, b}, nil }
+					batchCalls := 0
+					r.ResolveAccounts = func(_ context.Context, ids []int64, _ string) ([]Account, error) {
+						batchCalls++
+						require.Equal(t, []int64{1}, ids)
+						return []Account{a}, nil
+					}
+					// Seed ownership without request-specific metadata; admission below must
+					// derive availability from the freshly loaded candidate/batch records.
+					r.Leases.Prepare = nil
+					if scenario == "excluded_alternative" || scenario == "unsupported_model_alternative" {
+						held, err := r.Leases.Acquire(ctx, Tenant{Key: "other"}, []Account{b})
+						require.NoError(t, err)
+						require.NoError(t, r.Leases.Release(ctx, held))
+						now = now.Add(r.Leases.Config.ReclaimIdle)
+					} else if scenario != "loaded_pool_no_n_plus_one" && scenario != "unrelated_invalid_proxy" {
+						held, err := r.Leases.Acquire(ctx, scope.Tenant, []Account{a})
+						require.NoError(t, err)
+						if scenario != "simple_empty_pool_spare" && scenario != "fallback_pool_spare" {
+							require.NoError(t, r.Leases.Release(ctx, held))
+						} else {
+							defer func() { require.NoError(t, r.Leases.Release(ctx, held)) }()
+						}
+					}
+					r.Leases.Prepare = r.leaseAdmission
+					switch scenario {
+					case "unrelated_invalid_proxy":
+						a.Availability = &AccountAvailability{Global: false, Model: true}
+					case "deleted_owned", "owned_batch_database_error", "invalid_proxy_owned":
+						r.PoolCandidates = func(context.Context, string, *int64, string) ([]Account, error) { return []Account{b}, nil }
+						r.ResolveAccounts = func(_ context.Context, ids []int64, _ string) ([]Account, error) {
+							batchCalls++
+							require.Equal(t, []int64{1}, ids)
+							if scenario == "owned_batch_database_error" {
+								return nil, errors.New("database offline")
+							}
+							if scenario == "deleted_owned" {
+								return nil, nil
+							}
+							a.Availability = &AccountAvailability{Global: false, Model: true}
+							return []Account{a}, nil
+						}
+					case "schedulability_database_error":
+						a.Availability = nil
+						r.AccountSchedulable = func(context.Context, int64) (bool, error) { return false, errors.New("database offline") }
+					case "simple_empty_pool_spare":
+						r.PoolCandidates = func(context.Context, string, *int64, string) ([]Account, error) { return nil, nil }
+					case "fallback_pool_spare":
+						r.PoolCandidates = func(context.Context, string, *int64, string) ([]Account, error) { return []Account{b}, nil }
+						group := int64(99)
+						scope.GroupID = &group
+					case "excluded_alternative":
+						ctx = WithEligibleCandidates(ctx, []Account{b})
+					case "unsupported_model_alternative":
+						a.Availability = &AccountAvailability{Global: true, Model: false}
+					}
+					// A non-waitable candidate must return normally before this deadline;
+					// the old 25ms polling loop would return DeadlineExceeded instead.
+					callCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+					defer cancel()
+					release, acquired, err := r.TrySlot(callCtx, 2)
+					if scenario == "owned_batch_database_error" || scenario == "schedulability_database_error" {
+						require.ErrorIs(t, err, ErrUnavailable)
+						require.False(t, acquired)
+						leases, e := r.Leases.Snapshot(ctx)
+						require.NoError(t, e)
+						require.Len(t, leases, 1)
+						require.Equal(t, int64(1), leases[0].AccountID)
+						require.False(t, leases[0].Reclaimable, "DB failure must not expire a healthy lease")
+						return
+					}
+					require.NoError(t, err)
+					if scenario == "simple_empty_pool_spare" || scenario == "fallback_pool_spare" {
+						require.False(t, acquired)
+						require.True(t, Busy(ctx))
+						require.True(t, SkippedCandidate(ctx, 2))
+						require.Equal(t, 1, batchCalls)
+						release, acquired, err = r.TrySlot(ctx, 1)
+						require.NoError(t, err)
+						require.True(t, acquired)
+						release()
+						require.False(t, Busy(ctx))
+						return
+					}
+					require.True(t, acquired)
+					release()
+					if scenario == "deleted_owned" || scenario == "invalid_proxy_owned" {
+						require.Equal(t, 1, batchCalls)
+						leases, e := r.Leases.Snapshot(ctx)
+						require.NoError(t, e)
+						require.Len(t, leases, 1)
+						require.Equal(t, int64(2), leases[0].AccountID)
+					}
+					if scenario == "loaded_pool_no_n_plus_one" || scenario == "unrelated_invalid_proxy" {
+						require.Zero(t, batchCalls)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestPlanBOwnerCountsExcludeKnownUnhealthyLease(t *testing.T) {
+	for _, backend := range []string{"memory", "redis"} {
+		t.Run(backend, func(t *testing.T) {
+			r := testRuntime()
+			ctx := context.Background()
+			if backend == "redis" {
+				addr := os.Getenv("GUARD_TEST_REDIS_ADDR")
+				if addr == "" {
+					t.Skip("requires real Redis")
+				}
+				client := redis.NewClient(&redis.Options{Addr: addr})
+				t.Cleanup(func() { _ = client.Close() })
+				require.NoError(t, client.Del(ctx, leaseKey).Err())
+				r.Leases.Redis = client
+			}
+			pool := r.Leases
+			pool.Prepare = nil
+			now := time.Unix(1700000000, 0)
+			pool.Now = func() time.Time { return now }
+			a := Account{ID: 1, Platform: "antigravity", Concurrency: 1}
+			b := Account{ID: 2, Platform: "antigravity", Concurrency: 1}
+			c := Account{ID: 3, Platform: "antigravity", Concurrency: 1}
+			pool.DynamicMaxAccounts = func(string) int { return 2 }
+			meta := leaseAdmission{OwnedCapacities: map[string]int{"1": 1, "2": 1, "3": 1}, PoolCandidates: map[string]int{"1": 1, "2": 1, "3": 1}, Ignore: map[string]bool{}, Expire: map[string]bool{}}
+			ctx = context.WithValue(ctx, leaseAdmissionKey{}, meta)
+			first, err := pool.try(ctx, Tenant{Key: "single"}, []Account{c}, "c")
+			require.NoError(t, err)
+			require.NoError(t, pool.Release(ctx, first))
+			now = now.Add(time.Second)
+			second, err := pool.try(ctx, Tenant{Key: "two"}, []Account{a}, "a")
+			require.NoError(t, err)
+			third, err := pool.try(ctx, Tenant{Key: "two"}, []Account{b}, "b")
+			require.NoError(t, err)
+			require.NoError(t, pool.Release(ctx, second))
+			require.NoError(t, pool.Release(ctx, third))
+			now = now.Add(pool.Config.ReclaimIdle)
+			requestCtx, scope := scopeFor(r, "requester", "normal question")
+			a.Availability = &AccountAvailability{Global: false, Model: true}
+			b.Availability = &AccountAvailability{Global: true, Model: true}
+			c.Availability = &AccountAvailability{Global: true, Model: true}
+			RememberAccountMetadata(requestCtx, []Account{a, b, c})
+			requestCtx = WithEligibleCandidates(requestCtx, []Account{b, c})
+			admission, err := r.leaseAdmission(requestCtx, scope.Tenant, []Account{c, b})
+			require.NoError(t, err)
+			requestCtx = context.WithValue(requestCtx, leaseAdmissionKey{}, admission)
+			chosen, err := pool.try(requestCtx, scope.Tenant, []Account{c, b}, "new")
+			require.NoError(t, err)
+			require.Equal(t, c.ID, chosen.AccountID, "unhealthy account must not make its owner's remaining primary look like an extra")
+		})
+	}
+}
+
+func TestPlanBDisabledPolicyStillValidatesAccountLimit(t *testing.T) {
+	for _, global := range []bool{false, true} {
+		for _, enabled := range []bool{false, true} {
+			for _, limit := range []int{0, -1, 101, 1, 100} {
+				t.Run(fmt.Sprintf("global=%t/platform=%t/limit=%d", global, enabled, limit), func(t *testing.T) {
+					p := PresetPolicy("balanced")
+					p.Enabled = global
+					pp := p.Platforms["antigravity"]
+					pp.Enabled = enabled
+					pp.Thresholds.MaxAccountsPerTenant = limit
+					if !global || !enabled {
+						pp.Rules = []PolicyRule{{RuleID: "legacy", Name: "legacy", Category: "reasoning_extraction", Mode: "block", MatchType: "regex", Pattern: "["}}
+					}
+					_, errs := compilePolicy(p)
+					if limit < 1 || limit > 100 {
+						require.NotEmpty(t, errs)
+					} else {
+						require.Empty(t, errs, "valid emergency shutdown must not compile a stale broken regexp")
+					}
+				})
+			}
 		}
 	}
 }

@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -135,6 +138,47 @@ func TestGoogleConcurrencyError(t *testing.T) {
 			require.Equal(t, tt.wantStatus, body.Error.Code)
 			require.Equal(t, tt.wantGStatus, body.Error.Status)
 			require.Equal(t, tt.wantMessage, body.Error.Message)
+		})
+	}
+}
+
+func TestGoogleGuardBusyErrorsPersistOneAudit(t *testing.T) {
+	for _, path := range []string{"selection_error", "concurrency_timeout"} {
+		t.Run(path, func(t *testing.T) {
+			cfg := guard.DefaultConfig("google-busy")
+			cfg.Enabled = true
+			cfg.WaitTimeout = 0
+			r := guard.New(cfg, guard.NewStore(nil), nil)
+			guard.SetDefault(r)
+			t.Cleanup(func() { guard.SetDefault(nil) })
+			account := guard.Account{ID: 1, Platform: "antigravity", Concurrency: 1}
+			r.ResolveAccount = func(context.Context, int64) (guard.Account, error) { return account, nil }
+			held, err := r.Leases.Acquire(context.Background(), guard.Tenant{Key: "other"}, []guard.Account{account})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, r.Leases.Release(context.Background(), held)) }()
+			req := httptest.NewRequest("POST", "/v1beta/models/gemini-test/streamGenerateContent", strings.NewReader(`{"contents":[]}`))
+			scope := r.Begin(req.Header, []byte(`{"contents":[]}`), 1, "key", req.URL.Path)
+			req = req.WithContext(guard.WithScope(req.Context(), scope))
+			_, acquired, err := r.TrySlot(req.Context(), 1)
+			require.NoError(t, err)
+			require.False(t, acquired)
+			require.True(t, guard.Busy(req.Context()))
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = req
+			if path == "selection_error" {
+				googleErrorWithType(c, 503, "api_error", "", "no candidates")
+			} else {
+				googleConcurrencyError(c, &ConcurrencyError{SlotType: "account", IsTimeout: true}, "account")
+			}
+			require.Equal(t, 429, rec.Code)
+			require.Equal(t, "3", rec.Header().Get("Retry-After"))
+			r.LeaseBlocked(req.Context(), guard.ErrBusy)
+			events, total, err := r.Store.Events(req.Context(), guard.Filter{Category: "lease_busy", End: time.Now().Add(time.Minute)}, true)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, total)
+			require.Len(t, events, 1)
+			require.Equal(t, 429, events[0].HTTPStatusClient)
 		})
 	}
 }

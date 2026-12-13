@@ -24,54 +24,82 @@ func ProvideGuardHTTPUpstream(cfg *config.Config, db *sql.DB, rdb *redis.Client,
 	rt := guard.New(guard.DefaultConfig(secret), guard.NewStore(db), rdb)
 	rt.ResolveAccount = func(ctx context.Context, id int64) (guard.Account, error) {
 		a, err := accounts.GetByID(ctx, id)
+		if errors.Is(err, service.ErrAccountNotFound) || (err == nil && a == nil) {
+			return guard.Account{}, guard.ErrAccountUnavailable
+		}
 		if err != nil {
-			return guard.Account{}, err
+			return guard.Account{}, guard.ErrUnavailable
 		}
-		if a == nil {
-			return guard.Account{}, errors.New("upstream account missing")
+		model := ""
+		if scope := guard.FromContext(ctx); scope != nil {
+			model = scope.Model
 		}
-		out := guard.Account{ID: a.ID, Name: a.Name, Platform: a.Platform, Concurrency: a.Concurrency, ProxyID: a.ProxyID}
-		if a.ProxyID != nil && rt.PlatformActive(ctx, a.Platform) {
-			if proxies == nil {
-				return out, errors.New("configured proxy repository unavailable")
-			}
-			p, e := proxies.GetByID(ctx, *a.ProxyID)
-			if e != nil || p == nil || p.Host == "" || p.Port < 1 {
-				return out, errors.New("configured proxy missing: direct egress refused")
-			}
-			out.ProxyName = p.Name
-			out.ProxyURL = p.URL()
+		out := service.GuardAccountForModel(ctx, a, model)
+		if out.Availability != nil && a.ProxyID != nil && (a.Proxy == nil || a.Proxy.Host == "" || a.Proxy.Port < 1) && rt.PlatformActive(ctx, a.Platform) {
+			return out, guard.ErrAccountUnavailable
 		}
 		return out, nil
 	}
-	rt.AccountSchedulable = func(ctx context.Context, id int64) bool {
-		a, e := accounts.GetByID(ctx, id)
-		return e == nil && a != nil && a.IsSchedulable()
+	rt.ResolveAccounts = func(ctx context.Context, ids []int64, model string) ([]guard.Account, error) {
+		rows, err := accounts.GetByIDs(ctx, ids)
+		if err != nil {
+			return nil, guard.ErrUnavailable
+		}
+		out := make([]guard.Account, 0, len(rows))
+		for _, a := range rows {
+			if a != nil {
+				out = append(out, service.GuardAccountForModel(ctx, a, model))
+			}
+		}
+		return out, nil
 	}
-	rt.AccountSchedulableForModel = func(ctx context.Context, id int64, model string) bool {
+	rt.AccountSchedulable = func(ctx context.Context, id int64) (bool, error) {
 		a, err := accounts.GetByID(ctx, id)
-		return err == nil && a != nil && a.IsSchedulable() && a.IsSchedulableForModelWithContext(ctx, model)
+		if errors.Is(err, service.ErrAccountNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, guard.ErrUnavailable
+		}
+		return a != nil && a.IsSchedulable(), nil
+	}
+	rt.AccountSchedulableForModel = func(ctx context.Context, id int64, model string) (bool, error) {
+		a, err := accounts.GetByID(ctx, id)
+		if errors.Is(err, service.ErrAccountNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, guard.ErrUnavailable
+		}
+		return a != nil && a.IsSchedulableForModelWithContext(ctx, model), nil
 	}
 	rt.PoolCandidates = func(ctx context.Context, platform string, groupID *int64, model string) ([]guard.Account, error) {
 		var rows []service.Account
 		var err error
 		if groupID != nil {
 			rows, err = accounts.ListSchedulableByGroupIDAndPlatform(ctx, *groupID, platform)
+		} else if cfg.RunMode == config.RunModeSimple {
+			rows, err = accounts.ListSchedulableByPlatform(ctx, platform)
 		} else {
 			rows, err = accounts.ListSchedulableUngroupedByPlatform(ctx, platform)
 		}
 		if err != nil {
-			return nil, err
+			return nil, guard.ErrUnavailable
 		}
-		out := []guard.Account{}
+		out := make([]guard.Account, 0, len(rows))
 		for i := range rows {
 			a := &rows[i]
-			if a.IsSchedulable() && a.IsSchedulableForModelWithContext(ctx, model) {
-				out = append(out, guard.Account{ID: a.ID, Name: a.Name, Platform: a.Platform, Concurrency: a.Concurrency})
+			// Preserve global metadata even for unhealthy rows, so ownerCounts never
+			// treats a known unavailable account as another tenant's extra healthy slot.
+			item := service.GuardAccountForModel(ctx, a, model)
+			if model != "" && !a.IsModelSupported(model) {
+				item.Availability.Model = false
 			}
+			out = append(out, item)
 		}
 		return out, nil
 	}
+
 	rt.ResolvePlatform = service.GuardPlatformResolver(groups, routes)
 	guard.SetDefault(rt)
 	// Lifecycle matches the server process. Retention never touches usage logs.

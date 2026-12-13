@@ -240,6 +240,10 @@ func (s *SchedulerSnapshotService) ListSchedulableAccounts(ctx context.Context, 
 			if s.cfg.SimpleModeGroupIsolationEnabled() {
 				cached = slices.DeleteFunc(cached, func(a Account) bool { return !a.matchesSchedulingGroup(groupID) })
 			}
+			cached, err = guardHydrateLegacyProxyAvailability(ctx, cached, s.accountRepo)
+			if err != nil {
+				return nil, useMixed, err
+			}
 			return cached, useMixed, nil
 		}
 	}

@@ -2,7 +2,12 @@ package guard
 
 import "time"
 
+type AccountAvailability struct {
+	Global, Model bool
+}
+
 type Account struct {
+	Availability        *AccountAvailability
 	Concurrency         int
 	ID                  int64
 	Name, Platform      string

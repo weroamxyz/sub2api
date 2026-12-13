@@ -19,9 +19,26 @@ type DeniedError struct {
 }
 
 func (e *DeniedError) Error() string { return "request blocked by gateway policy: " + e.Category }
+
+// GeminiModelAction accepts both native endpoint spellings supported by the handler.
+func GeminiModelAction(path string) (model, action string) {
+	_, rest, ok := strings.Cut(path, "/models/")
+	if !ok {
+		return "", ""
+	}
+	rest = strings.TrimSpace(rest)
+	model, action, ok = strings.Cut(rest, ":")
+	if !ok {
+		model, action, ok = strings.Cut(rest, "/")
+	}
+	if !ok || model == "" || (action != "generateContent" && action != "streamGenerateContent") {
+		return "", ""
+	}
+	return model, action
+}
 func InferPlatform(model, protocol, path string) string {
 	m := strings.ToLower(model)
-	if strings.Contains(path, ":generateContent") || strings.Contains(path, ":streamGenerateContent") || strings.HasPrefix(m, "gemini-") {
+	if model, _ := GeminiModelAction(path); model != "" || protocol == "gemini" || strings.HasPrefix(m, "gemini-") {
 		return "antigravity"
 	}
 	if protocol == "responses" || protocol == "chat" || strings.Contains(path, "responses") || strings.HasPrefix(m, "gpt-") || strings.HasPrefix(m, "o1") || strings.HasPrefix(m, "o3") || strings.HasPrefix(m, "o4") || strings.HasPrefix(m, "codex") {

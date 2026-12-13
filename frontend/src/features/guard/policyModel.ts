@@ -142,7 +142,12 @@ export function validLeaseDurations(t: PlatformPolicy['thresholds']): boolean {
     Number.isInteger(t.reclaim_idle_seconds) && t.reclaim_idle_seconds >= 30 && t.reclaim_idle_seconds <= t.idle_ttl_seconds
 }
 export function validActiveLeases(draft: PolicyDraft): boolean {
-  return !draft.enabled || GUARD_PLATFORMS.every(p => !draft.platforms[p].enabled || validLeaseDurations(draft.platforms[p].thresholds))
+  return GUARD_PLATFORMS.every(p => {
+    const t = draft.platforms[p].thresholds
+    return Number.isInteger(t.max_accounts_per_tenant) &&
+      t.max_accounts_per_tenant >= 1 && t.max_accounts_per_tenant <= 100 &&
+      (!draft.enabled || !draft.platforms[p].enabled || validLeaseDurations(t))
+  })
 }
 // Only bypass the validation gate for a shutdown; never sneak changes into an enabled platform.
 export function canSaveShutdown(draft: PolicyDraft, saved: PolicyDraft): boolean {

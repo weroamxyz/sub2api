@@ -1531,7 +1531,12 @@ func (c *schedulerCache) mgetChunked(ctx context.Context, keys []string) ([]any,
 }
 
 func buildSchedulerMetadataAccount(account service.Account) service.Account {
+	proxyAvailable := account.ProxyID == nil || (account.Proxy != nil && account.Proxy.Host != "" && account.Proxy.Port > 0)
+	if account.GuardProxyAvailable != nil {
+		proxyAvailable = *account.GuardProxyAvailable
+	}
 	metadata := service.Account{
+		GuardProxyAvailable:     &proxyAvailable,
 		ID:                      account.ID,
 		Name:                    account.Name,
 		Platform:                account.Platform,

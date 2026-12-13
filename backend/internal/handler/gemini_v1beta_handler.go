@@ -978,7 +978,10 @@ func googlePlatformError(c *gin.Context, status int, message string) {
 // googleErrorWithType 以 Google 错误格式回写错误，并向 ops 登记错误类型与错误码（Google 错误体没有 type 字段），
 // 与 Claude / OpenAI 格式错误同口径分类；errType 为空时不登记。
 func googleErrorWithType(c *gin.Context, status int, errType, code, message string) {
-	if status >= 500 && c.Request != nil && guard.Busy(c.Request.Context()) {
+	if (status == 429 || status >= 500) && c.Request != nil && guard.Busy(c.Request.Context()) {
+		if r := guard.Default(); r != nil {
+			r.LeaseBlocked(c.Request.Context(), guard.ErrBusy)
+		}
 		status = 429
 		c.Header("Retry-After", "3")
 		errType = googleClientErrorType(status)

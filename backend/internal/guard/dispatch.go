@@ -36,7 +36,7 @@ func (r *Runtime) Dispatch(ctx context.Context, a Account) (func(), error) {
 	}
 	ticket, err := r.Leases.Acquire(ctx, s.Tenant, []Account{a})
 	if err != nil {
-		s.busy.Store(true)
+		s.busy.Store(errors.Is(err, ErrBusy))
 		return nil, err
 	}
 	s.busy.Store(false)
@@ -56,9 +56,29 @@ func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
 		return func() {}, true, nil
 	}
 	s := FromContext(ctx)
-	a, err := r.ResolveAccount(ctx, id)
+	s.setSkipped(id, false)
+	var a Account
+	var err error
+	found := false
+	if candidates, ok := EligibleCandidates(ctx); ok {
+		for _, candidate := range candidates {
+			if candidate.ID == id {
+				a = candidate
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		a, err = r.ResolveAccount(ctx, id)
+	}
+	if errors.Is(err, ErrAccountUnavailable) {
+		s.setSkipped(id, true)
+		return nil, false, nil
+	}
 	if err != nil {
-		return nil, false, err
+		s.busy.Store(false)
+		return nil, false, ErrUnavailable
 	}
 	if !r.PlatformActive(ctx, a.Platform) {
 		s.setPlatform(a.Platform)
@@ -66,22 +86,22 @@ func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
 	}
 	r.Evaluate(ctx, s, a.Platform)
 	if err := r.PrecheckForPlatform(ctx, a.Platform); err != nil {
+		s.busy.Store(false)
 		return nil, false, err
 	}
-	blocked, err := r.AccountQuarantined(ctx, id)
+	if s.noReplay.Load() {
+		return nil, false, &DeniedError{"no_replay", 400, 0}
+	}
+	admission, err := r.leaseAdmission(ctx, s.Tenant, []Account{a})
 	if err != nil {
+		s.busy.Store(false)
 		return nil, false, err
 	}
-	if blocked {
+	if admission.Ignore[strconv.FormatInt(id, 10)] {
+		s.setSkipped(id, true)
 		return nil, false, nil
 	}
-	preferFree, err := r.hasFreeAlternative(ctx, s, a)
-	if err != nil {
-		return nil, false, err
-	}
-	if preferFree {
-		return nil, false, nil
-	}
+	ctx = context.WithValue(ctx, leaseAdmissionKey{}, admission)
 	token := newID()
 	ticket, err := r.Leases.try(ctx, s.Tenant, []Account{a}, token)
 	if errors.Is(err, ErrBusy) {
@@ -102,11 +122,13 @@ func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
 			ticket, err = r.Leases.try(ctx, s.Tenant, []Account{a}, token)
 		}
 	}
-	if errors.Is(err, ErrBusy) {
+	if errors.Is(err, ErrBusy) || errors.Is(err, errSkipCandidate) {
+		s.setSkipped(id, errors.Is(err, errSkipCandidate))
 		s.busy.Store(true)
 		return nil, false, nil
 	}
 	if err != nil {
+		s.busy.Store(false)
 		return nil, false, err
 	}
 	s.busy.Store(false)
@@ -225,127 +247,142 @@ func (r *Runtime) LeaseBlocked(ctx context.Context, err error, accounts ...Accou
 	}
 }
 
-// Pressure reclamation is a last resort. The original scheduler still picks
-// from its eligible model/group candidates; a free candidate wins over stealing
-// an idle lease belonging to another tenant.
-func (r *Runtime) hasFreeAlternative(ctx context.Context, s *Scope, a Account) (bool, error) {
-	if r.PoolCandidates == nil {
-		return false, nil
-	}
-	leases, err := r.Leases.Snapshot(ctx)
-	if err != nil {
-		return false, err
-	}
-	byID := map[int64]Lease{}
-	var current Lease
-	for _, l := range leases {
-		byID[l.AccountID] = l
-		if l.AccountID == a.ID {
-			current = l
-		}
-	}
-	if current.TenantKey == "" || current.TenantKey == s.Tenant.Key || !current.Reclaimable {
-		return false, nil
-	}
-	candidates, err := r.PoolCandidates(ctx, a.Platform, s.GroupID, s.Model)
-	if err != nil {
-		return false, err
-	}
-	quarantines, err := r.Store.Controls(ctx, "quarantine")
-	if err != nil {
-		return false, err
-	}
-	blocked := map[int64]bool{}
-	for _, q := range quarantines {
-		blocked[q.AccountID] = true
-	}
-	owners := map[string]int{}
-	for _, l := range leases {
-		if l.Platform == a.Platform {
-			owners[l.TenantKey]++
-		}
-	}
-	currentExtra := owners[current.TenantKey] > 1
-	for _, candidate := range candidates {
-		if candidate.ID == a.ID || blocked[candidate.ID] {
-			continue
-		}
-		l, occupied := byID[candidate.ID]
-		if !occupied {
-			return true, nil
-		}
-		if l.TenantKey == s.Tenant.Key {
-			continue
-		}
-		extra := owners[l.TenantKey] > 1
-		if l.Reclaimable && ((extra && !currentExtra) || (extra == currentExtra && (l.LastActivityAt.Before(current.LastActivityAt) || (l.LastActivityAt.Equal(current.LastActivityAt) && l.AccountID < current.AccountID)))) {
-			return true, nil
-		}
-	}
-
-	return false, nil
-}
-
-// Availability is advisory metadata, never an ownership grant. Any lookup failure
-// aborts admission; only the atomic pool may change owner, epoch or inflight.
+// Availability metadata comes from the scheduler's loaded records. Only owned
+// leases absent from that pool require a bounded batch lookup.
 func (r *Runtime) leaseAdmission(ctx context.Context, t Tenant, selected []Account) (leaseAdmission, error) {
-	out := leaseAdmission{Capacities: map[string]int{}, Ignore: map[string]bool{}, Expire: map[string]bool{}}
+	out := leaseAdmission{OwnedCapacities: map[string]int{}, PoolCandidates: map[string]int{}, Ignore: map[string]bool{}, Expire: map[string]bool{}}
 	if len(selected) == 0 {
 		return out, nil
 	}
+	platform := selected[0].Platform
 	s := FromContext(ctx)
-	candidates := selected
-	if s != nil && r.PoolCandidates != nil {
-		var err error
-		candidates, err = r.PoolCandidates(ctx, selected[0].Platform, s.GroupID, s.Model)
-		if err != nil {
-			return out, ErrUnavailable
+	model := ""
+	if s != nil {
+		model = s.Model
+	}
+	candidates, supplied := EligibleCandidates(ctx)
+	if !supplied {
+		candidates = selected
+		if r.PoolCandidates != nil {
+			var err error
+			var groupID *int64
+			if s != nil {
+				groupID = s.GroupID
+			}
+			candidates, err = r.PoolCandidates(ctx, platform, groupID, model)
+			if err != nil {
+				return out, ErrUnavailable
+			}
 		}
 	}
+	loaded := map[int64]Account{}
+	if s != nil {
+		s.mu.Lock()
+		for _, a := range s.accountMetadata {
+			if a.Platform == platform {
+				loaded[a.ID] = a
+			}
+		}
+		s.mu.Unlock()
+	}
 	for _, a := range candidates {
-		out.Capacities[strconv.FormatInt(a.ID, 10)] = a.Concurrency
+		if a.Platform == platform {
+			loaded[a.ID] = a
+			out.PoolCandidates[strconv.FormatInt(a.ID, 10)] = a.Concurrency
+		}
+	}
+	for _, a := range selected {
+		loaded[a.ID] = a
+		out.PoolCandidates[strconv.FormatInt(a.ID, 10)] = a.Concurrency
 	}
 	leases, err := r.Leases.Snapshot(ctx)
 	if err != nil {
 		return out, ErrUnavailable
 	}
-	ids := map[int64]bool{}
-	for _, a := range candidates {
-		ids[a.ID] = true
+	quarantines, err := r.Store.Controls(ctx, "quarantine")
+	if err != nil {
+		return out, ErrUnavailable
 	}
-	for _, a := range selected {
-		ids[a.ID] = true
+	for _, q := range quarantines {
+		key := strconv.FormatInt(q.AccountID, 10)
+		out.Ignore[key] = true
+		out.Expire[key] = true
 	}
+	missing := []int64{}
 	for _, l := range leases {
-		if l.TenantKey == t.Key && l.Platform == selected[0].Platform {
-			ids[l.AccountID] = true
+		if l.Platform == platform && l.TenantKey == t.Key {
+			if supplied {
+				key := strconv.FormatInt(l.AccountID, 10)
+				if _, ok := out.PoolCandidates[key]; !ok {
+					out.Ignore[key] = true
+				}
+			}
+			if _, ok := loaded[l.AccountID]; !ok {
+				missing = append(missing, l.AccountID)
+			}
 		}
 	}
-	for id := range ids {
-		key := strconv.FormatInt(id, 10)
-		if r.ResolveAccount != nil {
-			a, e := r.ResolveAccount(ctx, id)
-			if e != nil {
-				return out, ErrUnavailable
-			}
-			if _, ok := out.Capacities[key]; ok {
-				out.Capacities[key] = a.Concurrency
-			}
-		}
-		blocked, e := r.AccountQuarantined(ctx, id)
+	if len(missing) > 0 && r.ResolveAccounts != nil {
+		rows, e := r.ResolveAccounts(ctx, missing, model)
 		if e != nil {
 			return out, ErrUnavailable
 		}
-		global := r.AccountSchedulable == nil || r.AccountSchedulable(ctx, id)
-		model := true
-		if s != nil && r.AccountSchedulableForModel != nil {
-			model = r.AccountSchedulableForModel(ctx, id, s.Model)
+		for _, a := range rows {
+			loaded[a.ID] = a
 		}
-		if blocked || !global || !model {
+		for _, id := range missing {
+			if _, ok := loaded[id]; !ok {
+				key := strconv.FormatInt(id, 10)
+				out.Ignore[key] = true
+				out.Expire[key] = true
+			}
+		}
+	} else {
+		for _, id := range missing {
+			if r.ResolveAccount == nil {
+				return out, ErrUnavailable
+			}
+			a, e := r.ResolveAccount(ctx, id)
+			if errors.Is(e, ErrAccountUnavailable) {
+				key := strconv.FormatInt(id, 10)
+				out.Ignore[key] = true
+				out.Expire[key] = true
+				continue
+			}
+			if e != nil {
+				return out, ErrUnavailable
+			}
+			loaded[id] = a
+		}
+	}
+	for id, a := range loaded {
+		key := strconv.FormatInt(id, 10)
+		global, modelOK := true, true
+		if a.Availability != nil {
+			global, modelOK = a.Availability.Global, a.Availability.Model
+		} else {
+			if r.AccountSchedulable != nil {
+				global, err = r.AccountSchedulable(ctx, id)
+				if err != nil {
+					return out, ErrUnavailable
+				}
+			}
+			if r.AccountSchedulableForModel != nil {
+				modelOK, err = r.AccountSchedulableForModel(ctx, id, model)
+				if err != nil {
+					return out, ErrUnavailable
+				}
+			}
+		}
+		out.OwnedCapacities[key] = a.Concurrency
+		if !global || !modelOK {
 			out.Ignore[key] = true
 		}
-		if blocked || !global {
+		if !global {
 			out.Expire[key] = true
+		}
+		if out.Ignore[key] {
+			delete(out.PoolCandidates, key)
 		}
 	}
 	return out, nil

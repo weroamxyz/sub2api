@@ -38,6 +38,10 @@ type Scope struct {
 	noReplay                  atomic.Bool
 	busy                      atomic.Bool
 	active                    map[int64]int
+	eligible                  []Account
+	hasEligible               bool
+	skipped                   map[int64]bool
+	accountMetadata           []Account
 }
 
 func (s *Scope) platform() string            { s.mu.Lock(); defer s.mu.Unlock(); return s.Platform }
@@ -46,12 +50,69 @@ func (s *Scope) setPlatform(platform string) { s.mu.Lock(); s.Platform = platfor
 func WithScope(ctx context.Context, s *Scope) context.Context {
 	return context.WithValue(ctx, contextKey{}, s)
 }
+
+// WithEligibleCandidates carries the scheduler's filtered pool through selection
+// and its eventual wait plan, which runs with the original request context.
+func WithEligibleCandidates(ctx context.Context, accounts []Account) context.Context {
+	copyAccounts := append([]Account{}, accounts...)
+	if s := FromContext(ctx); s != nil {
+		s.mu.Lock()
+		s.eligible = copyAccounts
+		s.hasEligible = true
+		s.mu.Unlock()
+	}
+	return context.WithValue(ctx, eligibleCandidatesKey{}, copyAccounts)
+}
+
+type eligibleCandidatesKey struct{}
+
+func EligibleCandidates(ctx context.Context) ([]Account, bool) {
+	if accounts, ok := ctx.Value(eligibleCandidatesKey{}).([]Account); ok {
+		return accounts, true
+	}
+	if s := FromContext(ctx); s != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return append([]Account{}, s.eligible...), s.hasEligible
+	}
+	return nil, false
+}
 func FromContext(ctx context.Context) *Scope {
 	if ctx == nil {
 		return nil
 	}
 	s, _ := ctx.Value(contextKey{}).(*Scope)
 	return s
+}
+
+// RememberAccountMetadata retains known health outside the eligible pool. It
+// never makes a filtered account eligible or grants ownership of any lease.
+func RememberAccountMetadata(ctx context.Context, accounts []Account) {
+	if s := FromContext(ctx); s != nil {
+		s.mu.Lock()
+		s.accountMetadata = append([]Account{}, accounts...)
+		s.mu.Unlock()
+	}
+}
+
+// SkippedCandidate identifies policy rejections that cannot improve by waiting
+// for this account, so sticky and fallback schedulers must try another one.
+func SkippedCandidate(ctx context.Context, id int64) bool {
+	s := FromContext(ctx)
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.skipped[id]
+}
+func (s *Scope) setSkipped(id int64, skipped bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.skipped == nil {
+		s.skipped = map[int64]bool{}
+	}
+	s.skipped[id] = skipped
 }
 func NoReplay(ctx context.Context) bool {
 	s := FromContext(ctx)
@@ -89,8 +150,9 @@ type Runtime struct {
 	Redis                      *redis.Client
 	ResolvePlatform            func(context.Context, *int64, string, string, string) string
 	ResolveAccount             func(context.Context, int64) (Account, error)
-	AccountSchedulable         func(context.Context, int64) bool
-	AccountSchedulableForModel func(context.Context, int64, string) bool
+	ResolveAccounts            func(context.Context, []int64, string) ([]Account, error)
+	AccountSchedulable         func(context.Context, int64) (bool, error)
+	AccountSchedulableForModel func(context.Context, int64, string) (bool, error)
 	PoolCandidates             func(context.Context, string, *int64, string) ([]Account, error)
 	mu                         sync.Mutex
 	samples                    map[string][]sample
@@ -118,7 +180,8 @@ func (r *Runtime) Begin(h http.Header, body []byte, id int64, name, path string)
 	tenantHeader := h.Get("X-Sub2API-Tenant-ID")
 	t := r.extractTenant(context.Background(), h, body, id, name)
 	protocol := "anthropic"
-	if contains(path, ":generateContent") || contains(path, ":streamGenerateContent") {
+	geminiModel, _ := GeminiModelAction(path)
+	if geminiModel != "" {
 		protocol = "gemini"
 	}
 	if contains(path, "responses") {
@@ -131,11 +194,8 @@ func (r *Runtime) Begin(h http.Header, body []byte, id int64, name, path string)
 	if m == nil {
 		m = map[string]any{}
 	}
-	if protocol == "gemini" && text(m["model"]) == "" {
-		parts := strings.Split(path, "/models/")
-		if len(parts) > 1 {
-			m["model"] = strings.Split(parts[len(parts)-1], ":")[0]
-		}
+	if protocol == "gemini" {
+		m["model"] = geminiModel
 	}
 	return &Scope{runtime: r, tenantHeader: tenantHeader, Tenant: t, ID: newID(), Path: path, Protocol: protocol, Model: text(m["model"]), View: ViewRequest(body), seen: map[string]bool{}, active: map[int64]int{}, checked: map[string]bool{}}
 }
