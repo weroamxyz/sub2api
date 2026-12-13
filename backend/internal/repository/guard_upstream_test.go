@@ -3,16 +3,17 @@ package repository
 import (
 	"context"
 	"errors"
-	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/service"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -195,9 +196,9 @@ func TestGuardRedisLeaseReleasedAtEOFAndClose(t *testing.T) {
 // than re-fetching every account and proxy while considering unrelated candidates.
 type guardAdmissionAccounts struct {
 	service.AccountRepository
-	rows                            []service.Account
-	getCalls, batchCalls, listCalls int
-	failure                         error
+	rows                                            []service.Account
+	getCalls, batchCalls, listCalls, ungroupedCalls int
+	failure                                         error
 }
 
 func (r *guardAdmissionAccounts) GetByID(_ context.Context, id int64) (*service.Account, error) {
@@ -230,6 +231,30 @@ func (r *guardAdmissionAccounts) GetByIDs(_ context.Context, ids []int64) ([]*se
 func (r *guardAdmissionAccounts) ListSchedulableByPlatform(context.Context, string) ([]service.Account, error) {
 	r.listCalls++
 	return r.rows, r.failure
+}
+func (r *guardAdmissionAccounts) ListSchedulableUngroupedByPlatform(context.Context, string) ([]service.Account, error) {
+	r.ungroupedCalls++
+	return r.rows, r.failure
+}
+func TestGuardPoolCandidatesHonorsSimpleModeGroupIsolation(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		t.Run(fmt.Sprint(shared), func(t *testing.T) {
+			cfg := &config.Config{RunMode: config.RunModeSimple}
+			cfg.SimpleMode.GroupIsolation = !shared
+			repo := &guardAdmissionAccounts{}
+			upstream := ProvideGuardHTTPUpstream(cfg, nil, nil, repo, nil, nil, nil).(*guardUpstream)
+			t.Cleanup(func() { guard.SetDefault(nil) })
+			_, err := upstream.guard.PoolCandidates(context.Background(), "antigravity", nil, "gemini-test")
+			require.NoError(t, err)
+			if shared {
+				require.Equal(t, 1, repo.listCalls)
+				require.Zero(t, repo.ungroupedCalls)
+			} else {
+				require.Zero(t, repo.listCalls)
+				require.Equal(t, 1, repo.ungroupedCalls)
+			}
+		})
+	}
 }
 func TestGuardUpstreamLoadedPoolAndMissingOwnedMetadata(t *testing.T) {
 	ctx := context.Background()

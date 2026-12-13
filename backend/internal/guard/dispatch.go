@@ -90,6 +90,7 @@ func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
 		return nil, false, err
 	}
 	if s.noReplay.Load() {
+		s.busy.Store(false)
 		return nil, false, &DeniedError{"no_replay", 400, 0}
 	}
 	admission, err := r.leaseAdmission(ctx, s.Tenant, []Account{a})
@@ -308,10 +309,18 @@ func (r *Runtime) leaseAdmission(ctx context.Context, t Tenant, selected []Accou
 		out.Ignore[key] = true
 		out.Expire[key] = true
 	}
+	// Resolve unknown entries of multi-lease owners before reclaim ranking.
+	// Deleted or disabled entries must not make a sole healthy primary look surplus.
 	missing := []int64{}
+	ownerCounts := map[string]int{}
 	for _, l := range leases {
-		if l.Platform == platform && l.TenantKey == t.Key {
-			if supplied {
+		if l.Platform == platform {
+			ownerCounts[l.TenantKey]++
+		}
+	}
+	for _, l := range leases {
+		if l.Platform == platform && (l.TenantKey == t.Key || ownerCounts[l.TenantKey] > 1) {
+			if supplied && l.TenantKey == t.Key {
 				key := strconv.FormatInt(l.AccountID, 10)
 				if _, ok := out.PoolCandidates[key]; !ok {
 					out.Ignore[key] = true

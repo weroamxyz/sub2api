@@ -103,6 +103,9 @@ func (h *GatewayHandler) GeminiV1BetaListModels(c *gin.Context) {
 
 	account, err := h.geminiCompatService.SelectAccountForModelsEndpoints(c.Request.Context(), apiKey.GroupID)
 	if err != nil {
+		if handleGuardDeniedError(c, err) {
+			return
+		}
 		if len(agModels) > 0 {
 			c.JSON(http.StatusOK, gemini.ModelsListResponse{Models: filterGeminiModels(agModels)})
 			return
@@ -299,6 +302,9 @@ func (h *GatewayHandler) GeminiV1BetaGetModel(c *gin.Context) {
 
 	account, err := h.geminiCompatService.SelectAccountForModelsEndpoints(c.Request.Context(), apiKey.GroupID)
 	if err != nil {
+		if handleGuardDeniedError(c, err) {
+			return
+		}
 		// 没有 gemini 账户，检查是否有 antigravity 账户可用
 		hasAntigravity, _ := h.geminiCompatService.HasAntigravityAccounts(c.Request.Context(), apiKey.GroupID)
 		if hasAntigravity {
@@ -605,6 +611,9 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 			err = service.ErrNoAvailableAccounts
 		}
 		if err != nil {
+			if handleGuardDeniedError(c, err) {
+				return
+			}
 			if failoverClientGone(c) {
 				reqLog.Info("gemini.account_select_aborted_client_disconnected", zap.Error(err))
 				return
@@ -1015,6 +1024,9 @@ func googleClientErrorType(status int) string {
 // googleConcurrencyError 以 Google 错误格式回写并发槽获取失败，状态码与文案
 // 沿用 concurrencyErrorResponse 的统一映射（客户端断开为 499）。
 func googleConcurrencyError(c *gin.Context, err error, slotType string) {
+	if handleGuardDeniedError(c, err) {
+		return
+	}
 	status, errType, code, message := concurrencyErrorResponse(err, slotType)
 	googleErrorWithType(c, status, errType, code, message)
 }

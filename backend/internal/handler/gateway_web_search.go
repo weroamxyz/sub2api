@@ -155,6 +155,9 @@ func (h *GatewayHandler) WebSearch(c *gin.Context) {
 			c.Request.Context(), groupID, "", searchModel, failedAccounts, "", 0,
 		)
 		if selectErr != nil {
+			if handleGuardDeniedError(c, selectErr) {
+				return
+			}
 			if attempt == 0 {
 				c.JSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{
 					"type":    "scheduling_error",
@@ -180,6 +183,9 @@ func (h *GatewayHandler) WebSearch(c *gin.Context) {
 		}
 
 		release, acquireOK, acquireErr := h.acquireWebSearchAccountSlot(c, selected)
+		if handleGuardDeniedError(c, acquireErr) {
+			return
+		}
 		if !acquireOK {
 			// First hop: surface concurrency errors; later hops try another account.
 			if attempt == 0 && acquireErr != nil {

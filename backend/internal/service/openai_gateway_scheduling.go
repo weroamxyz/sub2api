@@ -1361,6 +1361,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 					} else if !parentHealthyForShadow(account, s.parentAccountLookup(ctx)) {
 						_ = s.deleteStickySessionAccountID(ctx, groupID, sessionHash)
 					} else {
+						ctx = withGuardSelectedAccount(ctx, account, requestedModel)
 						result, err := s.tryAcquireAccountSlot(ctx, accountID, account.Concurrency)
 						if isGuardAdmissionFailure(err) {
 							return nil, err

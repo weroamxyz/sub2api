@@ -83,6 +83,9 @@ func (h *OpenAIGatewayHandler) GrokRealtime(c *gin.Context) {
 			false, false, false, service.PlatformGrok,
 		)
 		if selectErr != nil || candidate == nil || candidate.Account == nil {
+			if handleGuardDeniedError(c, selectErr) {
+				return
+			}
 			break
 		}
 		candidateSeen = true
@@ -271,6 +274,9 @@ func (h *OpenAIGatewayHandler) GrokVoice(c *gin.Context, endpoint string) {
 			service.PlatformGrok,
 		)
 		if selectErr != nil || selection == nil || selection.Account == nil {
+			if handleGuardDeniedError(c, selectErr) {
+				return
+			}
 			if last != nil {
 				h.handleFailoverExhausted(c, last, false)
 			} else {

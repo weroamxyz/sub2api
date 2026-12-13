@@ -5,6 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/guard"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/googleapi"
+	"github.com/gin-gonic/gin"
 )
 
 const statusClientClosedRequest = 499
@@ -15,6 +21,10 @@ const (
 )
 
 func concurrencyErrorResponse(err error, slotType string) (int, string, string, string) {
+	var denied *guard.DeniedError
+	if errors.As(err, &denied) {
+		return denied.Status, "guard_policy", "", denied.Error()
+	}
 	var waitQueueFullErr *WaitQueueFullError
 	if errors.As(err, &waitQueueFullErr) {
 		return http.StatusTooManyRequests, "rate_limit_error", gatewayQueueFullCode,
@@ -35,4 +45,40 @@ func concurrencyErrorResponse(err error, slotType string) (int, string, string, 
 	}
 
 	return http.StatusServiceUnavailable, "api_error", "", "Service temporarily unavailable, please retry later"
+}
+
+// Guard denials are policy decisions, never scheduling capacity failures. Keep
+// the same envelope as ingress even when account selection deferred evaluation.
+func handleGuardDeniedError(c *gin.Context, err error) bool {
+	var denied *guard.DeniedError
+	if !errors.As(err, &denied) {
+		return false
+	}
+	if denied.RetryAfter > 0 {
+		c.Header("Retry-After", strconv.Itoa(denied.RetryAfter))
+	}
+	payload := guardDeniedPayload(c, denied)
+	if c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
+		c.SSEvent("error", payload)
+		c.Writer.Flush()
+		c.Abort()
+		return true
+	}
+	c.AbortWithStatusJSON(denied.Status, payload)
+	return true
+}
+
+func guardDeniedPayload(c *gin.Context, denied *guard.DeniedError) gin.H {
+	requestID := ""
+	if scope := guard.FromContext(c.Request.Context()); scope != nil {
+		requestID = scope.ID
+	}
+	if strings.Contains(c.Request.URL.Path, "/v1beta/") {
+		status := googleapi.HTTPStatusToGoogleStatus(denied.Status)
+		if denied.Status == http.StatusServiceUnavailable {
+			status = "UNAVAILABLE"
+		}
+		return gin.H{"error": gin.H{"code": denied.Status, "status": status, "message": denied.Error()}, "request_id": requestID}
+	}
+	return gin.H{"error": gin.H{"type": "guard_policy", "message": denied.Error()}, "request_id": requestID}
 }

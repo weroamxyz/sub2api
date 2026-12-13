@@ -78,7 +78,7 @@ func ProvideGuardHTTPUpstream(cfg *config.Config, db *sql.DB, rdb *redis.Client,
 		var err error
 		if groupID != nil {
 			rows, err = accounts.ListSchedulableByGroupIDAndPlatform(ctx, *groupID, platform)
-		} else if cfg.RunMode == config.RunModeSimple {
+		} else if cfg.UsesSharedSimpleModePool() {
 			rows, err = accounts.ListSchedulableByPlatform(ctx, platform)
 		} else {
 			rows, err = accounts.ListSchedulableUngroupedByPlatform(ctx, platform)

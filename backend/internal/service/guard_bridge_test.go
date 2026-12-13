@@ -3,15 +3,16 @@ package service
 import (
 	"context"
 	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/stretchr/testify/require"
-	"net/http"
-	"strings"
-	"testing"
-	"time"
 )
 
 func TestGuardPlatformResolverSingleAndComposite(t *testing.T) {
@@ -185,4 +186,50 @@ func TestGuardLegacySchedulerProxyMetadataIsBatchedAndFailsClosed(t *testing.T) 
 	repo.err = errors.New("database offline")
 	_, err = guardHydrateLegacyProxyAvailability(ctx, []Account{{ID: 9}}, repo)
 	require.ErrorIs(t, err, guard.ErrUnavailable)
+}
+
+type guardFreshStickyAccountRepo struct {
+	*compositePoolTestRepo
+	fresh *Account
+}
+
+func (r *guardFreshStickyAccountRepo) GetByID(context.Context, int64) (*Account, error) {
+	copyAccount := *r.fresh
+	return &copyAccount, nil
+}
+
+func TestGuardOpenAILoadStickyUsesFreshCapacity(t *testing.T) {
+	cfg := guard.DefaultConfig("fresh-sticky")
+	cfg.Enabled = true
+	cfg.WaitTimeout = time.Millisecond
+	runtime := guard.New(cfg, guard.NewStore(nil), nil)
+	guard.SetDefault(runtime)
+	t.Cleanup(func() { guard.SetDefault(nil) })
+	groupID := int64(1)
+	stale := genericPoolTestAccount(1, PlatformOpenAI, groupID, 0, nil, nil)
+	stale.Concurrency = 1
+	available := true
+	stale.GuardProxyAvailable = &available
+	fresh := stale
+	fresh.Concurrency = 2
+	runtime.ResolveAccount = func(ctx context.Context, id int64) (guard.Account, error) {
+		return GuardAccountForModel(ctx, &fresh, "gpt-5.5"), nil
+	}
+	scope := runtime.Begin(http.Header{}, []byte(`{"model":"gpt-5.5","input":"ordinary question"}`), 1, "key", "/v1/responses")
+	ctx := guard.WithScope(context.WithValue(context.Background(), ctxkey.ForcePlatform, PlatformOpenAI), scope)
+	runtime.Leases.Prepare = nil
+	held, err := runtime.Leases.Acquire(ctx, scope.Tenant, []guard.Account{GuardAccountForModel(ctx, &fresh, "gpt-5.5")})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, runtime.Leases.Release(ctx, held)) }()
+	svc := newCompositePoolTestService([]Account{stale}, &compositePoolTestCache{})
+	svc.cfg.Gateway.Scheduling.LoadBatchEnabled = true
+	svc.accountRepo = &guardFreshStickyAccountRepo{compositePoolTestRepo: svc.accountRepo.(*compositePoolTestRepo), fresh: &fresh}
+	require.NoError(t, svc.BindStickySession(ctx, &groupID, "sticky", fresh.ID))
+	selection, err := svc.SelectAccountWithLoadAwareness(ctx, &groupID, "sticky", "gpt-5.5", nil)
+	require.NoError(t, err)
+	require.NotNil(t, selection)
+	require.True(t, selection.Acquired, "fresh capacity has a spare slot; a stale snapshot must not turn sticky reuse into a wait plan")
+	require.Equal(t, 2, selection.Account.Concurrency)
+	require.NotNil(t, selection.ReleaseFunc)
+	selection.ReleaseFunc()
 }

@@ -1068,54 +1068,76 @@ func TestPlanBAdmissionRegressionMemoryAndRedis(t *testing.T) {
 	}
 }
 
-func TestPlanBOwnerCountsExcludeKnownUnhealthyLease(t *testing.T) {
+func TestPlanBOwnerCountsExcludeUnhealthyLease(t *testing.T) {
 	for _, backend := range []string{"memory", "redis"} {
 		t.Run(backend, func(t *testing.T) {
-			r := testRuntime()
-			ctx := context.Background()
-			if backend == "redis" {
-				addr := os.Getenv("GUARD_TEST_REDIS_ADDR")
-				if addr == "" {
-					t.Skip("requires real Redis")
-				}
-				client := redis.NewClient(&redis.Options{Addr: addr})
-				t.Cleanup(func() { _ = client.Close() })
-				require.NoError(t, client.Del(ctx, leaseKey).Err())
-				r.Leases.Redis = client
+			for _, metadata := range []string{"known", "disabled", "deleted", "database_error"} {
+				t.Run(metadata, func(t *testing.T) {
+					r := testRuntime()
+					ctx := context.Background()
+					if backend == "redis" {
+						addr := os.Getenv("GUARD_TEST_REDIS_ADDR")
+						if addr == "" {
+							t.Skip("requires real Redis")
+						}
+						client := redis.NewClient(&redis.Options{Addr: addr})
+						t.Cleanup(func() { _ = client.Close() })
+						require.NoError(t, client.Del(ctx, leaseKey).Err())
+						r.Leases.Redis = client
+					}
+					pool := r.Leases
+					pool.Prepare = nil
+					now := time.Unix(1700000000, 0)
+					pool.Now = func() time.Time { return now }
+					a := Account{ID: 1, Platform: "antigravity", Concurrency: 1}
+					b := Account{ID: 2, Platform: "antigravity", Concurrency: 1}
+					c := Account{ID: 3, Platform: "antigravity", Concurrency: 1}
+					pool.DynamicMaxAccounts = func(string) int { return 2 }
+					meta := leaseAdmission{OwnedCapacities: map[string]int{"1": 1, "2": 1, "3": 1}, PoolCandidates: map[string]int{"1": 1, "2": 1, "3": 1}, Ignore: map[string]bool{}, Expire: map[string]bool{}}
+					ctx = context.WithValue(ctx, leaseAdmissionKey{}, meta)
+					first, err := pool.try(ctx, Tenant{Key: "single"}, []Account{c}, "c")
+					require.NoError(t, err)
+					require.NoError(t, pool.Release(ctx, first))
+					now = now.Add(time.Second)
+					second, err := pool.try(ctx, Tenant{Key: "two"}, []Account{a}, "a")
+					require.NoError(t, err)
+					third, err := pool.try(ctx, Tenant{Key: "two"}, []Account{b}, "b")
+					require.NoError(t, err)
+					require.NoError(t, pool.Release(ctx, second))
+					require.NoError(t, pool.Release(ctx, third))
+					now = now.Add(pool.Config.ReclaimIdle)
+					requestCtx, scope := scopeFor(r, "requester", "normal question")
+					a.Availability = &AccountAvailability{Global: false, Model: true}
+					b.Availability = &AccountAvailability{Global: true, Model: true}
+					c.Availability = &AccountAvailability{Global: true, Model: true}
+					if metadata == "known" {
+						RememberAccountMetadata(requestCtx, []Account{a, b, c})
+					} else {
+						r.ResolveAccounts = func(_ context.Context, ids []int64, _ string) ([]Account, error) {
+							require.Equal(t, []int64{a.ID}, ids, "resolve unknown extra leases in one batch")
+							if metadata == "database_error" {
+								return nil, errors.New("database offline")
+							}
+							if metadata == "deleted" {
+								return nil, nil
+							}
+							return []Account{a}, nil
+						}
+					}
+					requestCtx = WithEligibleCandidates(requestCtx, []Account{b, c})
+					admission, err := r.leaseAdmission(requestCtx, scope.Tenant, []Account{c, b})
+					if metadata == "database_error" {
+						require.ErrorIs(t, err, ErrUnavailable)
+						return
+					}
+					require.NoError(t, err)
+					require.True(t, admission.Expire["1"])
+					requestCtx = context.WithValue(requestCtx, leaseAdmissionKey{}, admission)
+					chosen, err := pool.try(requestCtx, scope.Tenant, []Account{c, b}, "new")
+					require.NoError(t, err)
+					require.Equal(t, c.ID, chosen.AccountID, "unhealthy account must not make its owner's remaining primary look like an extra")
+				})
 			}
-			pool := r.Leases
-			pool.Prepare = nil
-			now := time.Unix(1700000000, 0)
-			pool.Now = func() time.Time { return now }
-			a := Account{ID: 1, Platform: "antigravity", Concurrency: 1}
-			b := Account{ID: 2, Platform: "antigravity", Concurrency: 1}
-			c := Account{ID: 3, Platform: "antigravity", Concurrency: 1}
-			pool.DynamicMaxAccounts = func(string) int { return 2 }
-			meta := leaseAdmission{OwnedCapacities: map[string]int{"1": 1, "2": 1, "3": 1}, PoolCandidates: map[string]int{"1": 1, "2": 1, "3": 1}, Ignore: map[string]bool{}, Expire: map[string]bool{}}
-			ctx = context.WithValue(ctx, leaseAdmissionKey{}, meta)
-			first, err := pool.try(ctx, Tenant{Key: "single"}, []Account{c}, "c")
-			require.NoError(t, err)
-			require.NoError(t, pool.Release(ctx, first))
-			now = now.Add(time.Second)
-			second, err := pool.try(ctx, Tenant{Key: "two"}, []Account{a}, "a")
-			require.NoError(t, err)
-			third, err := pool.try(ctx, Tenant{Key: "two"}, []Account{b}, "b")
-			require.NoError(t, err)
-			require.NoError(t, pool.Release(ctx, second))
-			require.NoError(t, pool.Release(ctx, third))
-			now = now.Add(pool.Config.ReclaimIdle)
-			requestCtx, scope := scopeFor(r, "requester", "normal question")
-			a.Availability = &AccountAvailability{Global: false, Model: true}
-			b.Availability = &AccountAvailability{Global: true, Model: true}
-			c.Availability = &AccountAvailability{Global: true, Model: true}
-			RememberAccountMetadata(requestCtx, []Account{a, b, c})
-			requestCtx = WithEligibleCandidates(requestCtx, []Account{b, c})
-			admission, err := r.leaseAdmission(requestCtx, scope.Tenant, []Account{c, b})
-			require.NoError(t, err)
-			requestCtx = context.WithValue(requestCtx, leaseAdmissionKey{}, admission)
-			chosen, err := pool.try(requestCtx, scope.Tenant, []Account{c, b}, "new")
-			require.NoError(t, err)
-			require.Equal(t, c.ID, chosen.AccountID, "unhealthy account must not make its owner's remaining primary look like an extra")
 		})
 	}
 }
@@ -1143,4 +1165,22 @@ func TestPlanBDisabledPolicyStillValidatesAccountLimit(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestTrySlotNoReplayClearsBusy(t *testing.T) {
+	r := testRuntime()
+	ctx, scope := scopeFor(r, "no-replay", "ordinary request")
+	r.ResolveAccount = func(context.Context, int64) (Account, error) {
+		return Account{ID: 1, Platform: "anthropic", Concurrency: 1}, nil
+	}
+	require.NoError(t, r.PrecheckForPlatform(ctx, "anthropic"))
+	scope.busy.Store(true)
+	scope.noReplay.Store(true)
+	release, acquired, err := r.TrySlot(ctx, 1)
+	require.Nil(t, release)
+	require.False(t, acquired)
+	var denied *DeniedError
+	require.ErrorAs(t, err, &denied)
+	require.Equal(t, "no_replay", denied.Category)
+	require.False(t, Busy(ctx))
 }

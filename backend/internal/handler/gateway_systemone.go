@@ -131,6 +131,9 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 			err = service.ErrNoAvailableAccounts
 		}
 		if err != nil {
+			if handleGuardDeniedError(c, err) {
+				return
+			}
 			if failoverClientGone(c) {
 				reqLog.Info("systemone.account_select_aborted_client_disconnected", zap.Error(err))
 				return

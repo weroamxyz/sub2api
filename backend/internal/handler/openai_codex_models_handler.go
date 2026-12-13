@@ -106,6 +106,9 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 	for {
 		account, err := h.gatewayService.SelectAccountForModelWithExclusions(c.Request.Context(), apiKey.GroupID, "", "", failedAccountIDs)
 		if err != nil {
+			if handleGuardDeniedError(c, err) {
+				return
+			}
 			if c.Request.Context().Err() != nil {
 				return
 			}
