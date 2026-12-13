@@ -71,6 +71,19 @@ describe('Guard REST contract', () => {
       expect(client.post).toHaveBeenCalledWith(`/admin/guard/${resource}/id%2F1/${action}`, payload)
     }
   )
+  it('passes bounded fingerprint filters and paging without exposing tenant identities', async () => {
+    const signal = new AbortController().signal
+    const data = {items:[],limit:20,offset:40}
+    client.get.mockResolvedValue({data})
+    expect(await api.listFingerprints('openai','blocked',signal,{limit:20,offset:40})).toBe(data)
+    expect(client.get).toHaveBeenCalledWith('/admin/guard/fingerprints',{params:{platform:'openai',status:'blocked',limit:20,offset:40},signal})
+  })
+  it.each(['fingerprint_block','fingerprint_dismiss'] as const)('posts %s with encoded ID, reason and version', async kind => {
+    const payload = {reason:'Reviewed fingerprint',expected_version:2}
+    client.post.mockResolvedValue({data:{version:3}})
+    await api.applyGovernanceAction(kind,'id/1',payload)
+    expect(client.post).toHaveBeenCalledWith(`/admin/guard/fingerprints/id%2F1/${kind === 'fingerprint_block' ? 'block' : 'dismiss'}`,payload)
+  })
   it('propagates stale-version errors without automatic mutation retries', async () => {
     const error = { status: 409 }
     client.post.mockRejectedValue(error)

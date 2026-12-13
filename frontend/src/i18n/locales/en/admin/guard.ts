@@ -217,7 +217,7 @@ export default {
     },
     fingerprints: {
       title: 'Cross-tenant refusal fingerprints',
-      hint: 'One tenant is observation only. Two independent trusted tenants corroborate an exact block. Near matches are observed; fingerprints expire after 14 days.',
+      hint: 'One tenant is observation only. Only two independent authenticated T1 tenants corroborate an automatic exact block; T2/T3 remain observations. Near matches are observed; fingerprints expire after 14 days.',
       observed: 'Observed',
       blocked: 'Blocked',
       dismissed: 'Dismissed',

@@ -127,25 +127,24 @@ func (r *Runtime) PrecheckForPlatform(ctx context.Context, platform string) erro
 	// Long-lived exact refusal templates cross tenant boundaries only after
 	// corroboration or explicit administrator approval. Near matches never block.
 	if norm, hash := fingerprintText(s.View.LastText); hash != "" {
-		fingerprints, err := r.Store.blockedFingerprints(ctx)
+		fingerprints, err := r.Store.cachedFingerprints(ctx)
 		if err != nil {
 			return &DeniedError{"guard_unavailable", 503, 5}
 		}
+		// Resolve exact matches before emitting any observation, regardless of list order.
+		if fp, ok := fingerprints.ByExact[platform+":"+hash]; ok && fp.ExpiresAt.After(time.Now()) {
+			if err := r.Store.TouchFingerprint(ctx, fp.ID); err != nil {
+				return &DeniedError{"guard_unavailable", 503, 5}
+			}
+			return r.deny(ctx, s, "refusal_fingerprint", fp.ID, 400, nil)
+		}
 		inputHash := SimHash(norm)
-		for _, fp := range fingerprints {
-			if fp.Platform != platform || !fp.ExpiresAt.After(time.Now()) {
-				continue
-			}
-			if fp.ExactHash == hash {
-				if err := r.Store.TouchFingerprint(ctx, fp.ID); err != nil {
-					return &DeniedError{"guard_unavailable", 503, 5}
-				}
-				return r.deny(ctx, s, "refusal_fingerprint", fp.ID, 400, nil)
-			}
-			if Similar(inputHash, uint64(fp.SimHash)) {
+		for _, fp := range fingerprints.Blocked {
+			if fp.Platform == platform && fp.ExpiresAt.After(time.Now()) && Similar(inputHash, uint64(fp.SimHash)) {
 				if err := r.observeIngress(ctx, s, "refusal_fingerprint_near", fp.ID, nil); err != nil {
 					return err
 				}
+				break // One request produces at most one near-match observation.
 			}
 		}
 	}

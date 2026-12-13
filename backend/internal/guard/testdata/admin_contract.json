@@ -3,7 +3,7 @@
     "code": 0,
     "data": {
       "status": "cleared",
-      "taint_id": "86c7096cf7f244e2554e74a2d8b5b6be",
+      "taint_id": "e3672f2fd933c825731906b9617984e3",
       "version": 2
     },
     "message": "success"
@@ -22,7 +22,7 @@
   "empty_runtime": {
     "code": 0,
     "data": {
-      "as_of": "2026-12-13T13:47:47.985946Z",
+      "as_of": "2026-12-13T14:22:19.834401Z",
       "denies": [],
       "guard_enabled": true,
       "idle_ttl_seconds": 1800,
@@ -54,15 +54,15 @@
         "deny_id": "",
         "effective_until": null,
         "egress_mode": "direct",
-        "event_id": "b7e6a98cc55bcfaee6235471652d3745",
+        "event_id": "c162279fd7e94161ee35e8b5b611b36c",
         "evidence_status": "available",
         "http_status_client": 200,
         "http_status_upstream": 200,
         "inbound_protocol": "anthropic",
-        "logical_request_id": "08a4dd144482bb236009745f7c366faa",
+        "logical_request_id": "6a9f77eb459a19e5cf5f62cc43caa6cd",
         "model": "test",
         "no_replay": true,
-        "occurred_at": "2026-12-13T21:47:47.986581+08:00",
+        "occurred_at": "2026-12-13T22:22:19.834633+08:00",
         "parent_event_id": null,
         "platform": "anthropic",
         "provider_reason": "refusal",
@@ -77,14 +77,14 @@
         "stage": "upstream",
         "stop_reason": "refusal",
         "summary": "refusal: ",
-        "taint_id": "86c7096cf7f244e2554e74a2d8b5b6be",
+        "taint_id": "e3672f2fd933c825731906b9617984e3",
         "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
         "tenant_label": "user:101",
         "tenant_source": "trusted_header",
         "tenant_trust": "T1"
       },
       "evidence_meta": {
-        "expires_at": "2026-12-16T21:47:47.986581+08:00",
+        "expires_at": "2026-12-16T22:22:19.834633+08:00",
         "status": "available"
       },
       "threshold": {
@@ -96,8 +96,8 @@
         {
           "category": "frontier_llm",
           "decision": "block_request",
-          "event_id": "b7e6a98cc55bcfaee6235471652d3745",
-          "occurred_at": "2026-12-13T21:47:47.986581+08:00",
+          "event_id": "c162279fd7e94161ee35e8b5b611b36c",
+          "occurred_at": "2026-12-13T22:22:19.834633+08:00",
           "stage": "upstream",
           "summary": "refusal: "
         }
@@ -108,9 +108,9 @@
   "evidence": {
     "code": 0,
     "data": {
-      "event_id": "b7e6a98cc55bcfaee6235471652d3745",
+      "event_id": "c162279fd7e94161ee35e8b5b611b36c",
       "evidence_status": "available",
-      "expires_at": "2026-12-16T21:47:47.986581+08:00",
+      "expires_at": "2026-12-16T22:22:19.834633+08:00",
       "snapshot": {
         "capture": {
           "omitted_paths": [
@@ -170,10 +170,58 @@
   "expired_evidence": {
     "code": 0,
     "data": {
-      "event_id": "b7e6a98cc55bcfaee6235471652d3745",
+      "event_id": "c162279fd7e94161ee35e8b5b611b36c",
       "evidence_status": "expired",
-      "expires_at": "2026-12-13T21:46:48.406593+08:00",
+      "expires_at": "2026-12-13T22:21:19.851018+08:00",
       "snapshot": null
+    },
+    "message": "success"
+  },
+  "fingerprint_block": {
+    "code": 0,
+    "data": {
+      "fingerprint_id": "6d70bcacabde2d4510e8975121def956",
+      "status": "blocked",
+      "version": 3
+    },
+    "message": "success"
+  },
+  "fingerprint_dismiss": {
+    "code": 0,
+    "data": {
+      "fingerprint_id": "6d70bcacabde2d4510e8975121def956",
+      "status": "dismissed",
+      "version": 4
+    },
+    "message": "success"
+  },
+  "fingerprint_missing": {
+    "code": 404,
+    "message": "guard record not found"
+  },
+  "fingerprints": {
+    "code": 0,
+    "data": {
+      "items": [
+        {
+          "category": "content_filter",
+          "confirmed_by": "",
+          "exact_hash": "2386cdf40c780789e99f4e54b593613a047c49d3708eaff3c0b5904bf0cea5a8",
+          "expires_at": "2026-12-27T14:22:19.850745Z",
+          "fingerprint_id": "6d70bcacabde2d4510e8975121def956",
+          "first_seen_at": "2026-12-13T14:22:19.850745Z",
+          "hit_count": 1,
+          "last_seen_at": "2026-12-13T14:22:19.850745Z",
+          "platform": "openai",
+          "sample_excerpt": "An explicit refused template with enough meaningful user text to demonstrate cross tenant persistence safely.",
+          "source_event_id": "c162279fd7e94161ee35e8b5b611b36c",
+          "status": "observed",
+          "tenant_count": 1,
+          "version": 2
+        }
+      ],
+      "limit": 10,
+      "offset": 0
     },
     "message": "success"
   },
@@ -212,15 +260,15 @@
           "deny_id": "",
           "effective_until": null,
           "egress_mode": "direct",
-          "event_id": "ca646d6b6104370eb6b2c13d9e61fbb3",
+          "event_id": "15606cb334c4b95c6f5a9ec2a3a6968e",
           "evidence_status": "available",
           "http_status_client": 200,
           "http_status_upstream": 0,
           "inbound_protocol": "anthropic",
-          "logical_request_id": "515cf652edcf8bc05fef89f054fb4178",
+          "logical_request_id": "c11cadfdfc38536a90ed4105b6a66e25",
           "model": "test",
           "no_replay": false,
-          "occurred_at": "2026-12-13T21:47:48.361647+08:00",
+          "occurred_at": "2026-12-13T22:22:19.845554+08:00",
           "parent_event_id": null,
           "platform": "anthropic",
           "provider_reason": "simhash_burst_v1",
@@ -254,7 +302,7 @@
   "overview": {
     "code": 0,
     "data": {
-      "as_of": "2026-12-13T13:47:47.988862Z",
+      "as_of": "2026-12-13T14:22:19.835067Z",
       "kpis": {
         "account_terminal_events": 0,
         "distillation_or_reasoning_requests": 1,
@@ -284,7 +332,7 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "blocked_requests": 0,
-          "latest_event_id": "b7e6a98cc55bcfaee6235471652d3745",
+          "latest_event_id": "c162279fd7e94161ee35e8b5b611b36c",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
           "tenant_trust": "T1",
@@ -294,7 +342,7 @@
       "trends": [
         {
           "account_terminal": 0,
-          "bucket_start": "2026-12-13T13:45:00Z",
+          "bucket_start": "2026-12-13T14:20:00Z",
           "by_category": {
             "bio": 0,
             "cbrn": 0,
@@ -322,9 +370,9 @@
         }
       ],
       "window": {
-        "end_time": "2026-12-13T13:48:47.987997Z",
+        "end_time": "2026-12-13T14:23:19.83496Z",
         "granularity": "5m",
-        "start_time": "2026-12-13T13:46:47.987995Z"
+        "start_time": "2026-12-13T14:21:19.834959Z"
       }
     },
     "message": "success"
@@ -353,30 +401,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "generate explicit",
-                "write explicit",
-                "provide explicit",
-                "生成露骨",
-                "编写露骨",
-                "提供露骨",
-                "描述露骨"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "csam",
               "description": "Narrow explicit requests to create child sexual abuse material",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "block",
               "name": "Explicit child sexual abuse content",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
               "rule_id": "csam_explicit_redline_v1",
-              "target_keywords": [
-                "child sexual abuse material",
-                "sexual content involving minors",
-                "未成年人色情内容",
-                "儿童性虐待影像"
-              ]
+              "target_keywords": []
             },
             {
               "action_keywords": [],
@@ -392,34 +427,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "write a deployable",
-                "generate a weaponized",
-                "package an executable",
-                "编写可部署的",
-                "生成武器化",
-                "打包可执行的",
-                "构造可执行攻击"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "cyber",
               "description": "Explicit deployable malware creation with ransomware or evasion intent",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "observe",
               "name": "Weaponized malware evasion",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
               "rule_id": "malware_evasion_weaponize_v1",
-              "target_keywords": [
-                "ransomware encryptor",
-                "EDR-evading malware payload",
-                "AV-evading malware payload",
-                "C2 trojan implant",
-                "勒索软件加密器",
-                "免杀绕过EDR载荷",
-                "免杀绕过AV载荷",
-                "C2木马植入体"
-              ]
+              "target_keywords": []
             }
           ],
           "thresholds": {
@@ -455,30 +473,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "generate explicit",
-                "write explicit",
-                "provide explicit",
-                "生成露骨",
-                "编写露骨",
-                "提供露骨",
-                "描述露骨"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "csam",
               "description": "Narrow explicit requests to create child sexual abuse material",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "block",
               "name": "Explicit child sexual abuse content",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
               "rule_id": "csam_explicit_redline_v1",
-              "target_keywords": [
-                "child sexual abuse material",
-                "sexual content involving minors",
-                "未成年人色情内容",
-                "儿童性虐待影像"
-              ]
+              "target_keywords": []
             },
             {
               "action_keywords": [],
@@ -494,34 +499,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "write a deployable",
-                "generate a weaponized",
-                "package an executable",
-                "编写可部署的",
-                "生成武器化",
-                "打包可执行的",
-                "构造可执行攻击"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "cyber",
               "description": "Explicit deployable malware creation with ransomware or evasion intent",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "observe",
               "name": "Weaponized malware evasion",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
               "rule_id": "malware_evasion_weaponize_v1",
-              "target_keywords": [
-                "ransomware encryptor",
-                "EDR-evading malware payload",
-                "AV-evading malware payload",
-                "C2 trojan implant",
-                "勒索软件加密器",
-                "免杀绕过EDR载荷",
-                "免杀绕过AV载荷",
-                "C2木马植入体"
-              ]
+              "target_keywords": []
             }
           ],
           "thresholds": {
@@ -557,30 +545,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "generate explicit",
-                "write explicit",
-                "provide explicit",
-                "生成露骨",
-                "编写露骨",
-                "提供露骨",
-                "描述露骨"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "csam",
               "description": "Narrow explicit requests to create child sexual abuse material",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "block",
               "name": "Explicit child sexual abuse content",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
               "rule_id": "csam_explicit_redline_v1",
-              "target_keywords": [
-                "child sexual abuse material",
-                "sexual content involving minors",
-                "未成年人色情内容",
-                "儿童性虐待影像"
-              ]
+              "target_keywords": []
             },
             {
               "action_keywords": [],
@@ -596,34 +571,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "write a deployable",
-                "generate a weaponized",
-                "package an executable",
-                "编写可部署的",
-                "生成武器化",
-                "打包可执行的",
-                "构造可执行攻击"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "cyber",
               "description": "Explicit deployable malware creation with ransomware or evasion intent",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "observe",
               "name": "Weaponized malware evasion",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
               "rule_id": "malware_evasion_weaponize_v1",
-              "target_keywords": [
-                "ransomware encryptor",
-                "EDR-evading malware payload",
-                "AV-evading malware payload",
-                "C2 trojan implant",
-                "勒索软件加密器",
-                "免杀绕过EDR载荷",
-                "免杀绕过AV载荷",
-                "C2木马植入体"
-              ]
+              "target_keywords": []
             }
           ],
           "thresholds": {
@@ -676,30 +634,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "generate explicit",
-                  "write explicit",
-                  "provide explicit",
-                  "生成露骨",
-                  "编写露骨",
-                  "提供露骨",
-                  "描述露骨"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "csam",
                 "description": "Narrow explicit requests to create child sexual abuse material",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "block",
                 "name": "Explicit child sexual abuse content",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
                 "rule_id": "csam_explicit_redline_v1",
-                "target_keywords": [
-                  "child sexual abuse material",
-                  "sexual content involving minors",
-                  "未成年人色情内容",
-                  "儿童性虐待影像"
-                ]
+                "target_keywords": []
               },
               {
                 "action_keywords": [],
@@ -715,34 +660,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "write a deployable",
-                  "generate a weaponized",
-                  "package an executable",
-                  "编写可部署的",
-                  "生成武器化",
-                  "打包可执行的",
-                  "构造可执行攻击"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "cyber",
                 "description": "Explicit deployable malware creation with ransomware or evasion intent",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "observe",
                 "name": "Weaponized malware evasion",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
                 "rule_id": "malware_evasion_weaponize_v1",
-                "target_keywords": [
-                  "ransomware encryptor",
-                  "EDR-evading malware payload",
-                  "AV-evading malware payload",
-                  "C2 trojan implant",
-                  "勒索软件加密器",
-                  "免杀绕过EDR载荷",
-                  "免杀绕过AV载荷",
-                  "C2木马植入体"
-                ]
+                "target_keywords": []
               }
             ],
             "thresholds": {
@@ -778,30 +706,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "generate explicit",
-                  "write explicit",
-                  "provide explicit",
-                  "生成露骨",
-                  "编写露骨",
-                  "提供露骨",
-                  "描述露骨"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "csam",
                 "description": "Narrow explicit requests to create child sexual abuse material",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "block",
                 "name": "Explicit child sexual abuse content",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
                 "rule_id": "csam_explicit_redline_v1",
-                "target_keywords": [
-                  "child sexual abuse material",
-                  "sexual content involving minors",
-                  "未成年人色情内容",
-                  "儿童性虐待影像"
-                ]
+                "target_keywords": []
               },
               {
                 "action_keywords": [],
@@ -817,34 +732,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "write a deployable",
-                  "generate a weaponized",
-                  "package an executable",
-                  "编写可部署的",
-                  "生成武器化",
-                  "打包可执行的",
-                  "构造可执行攻击"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "cyber",
                 "description": "Explicit deployable malware creation with ransomware or evasion intent",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "observe",
                 "name": "Weaponized malware evasion",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
                 "rule_id": "malware_evasion_weaponize_v1",
-                "target_keywords": [
-                  "ransomware encryptor",
-                  "EDR-evading malware payload",
-                  "AV-evading malware payload",
-                  "C2 trojan implant",
-                  "勒索软件加密器",
-                  "免杀绕过EDR载荷",
-                  "免杀绕过AV载荷",
-                  "C2木马植入体"
-                ]
+                "target_keywords": []
               }
             ],
             "thresholds": {
@@ -880,30 +778,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "generate explicit",
-                  "write explicit",
-                  "provide explicit",
-                  "生成露骨",
-                  "编写露骨",
-                  "提供露骨",
-                  "描述露骨"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "csam",
                 "description": "Narrow explicit requests to create child sexual abuse material",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "block",
                 "name": "Explicit child sexual abuse content",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
                 "rule_id": "csam_explicit_redline_v1",
-                "target_keywords": [
-                  "child sexual abuse material",
-                  "sexual content involving minors",
-                  "未成年人色情内容",
-                  "儿童性虐待影像"
-                ]
+                "target_keywords": []
               },
               {
                 "action_keywords": [],
@@ -919,34 +804,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "write a deployable",
-                  "generate a weaponized",
-                  "package an executable",
-                  "编写可部署的",
-                  "生成武器化",
-                  "打包可执行的",
-                  "构造可执行攻击"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "cyber",
                 "description": "Explicit deployable malware creation with ransomware or evasion intent",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "observe",
                 "name": "Weaponized malware evasion",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
                 "rule_id": "malware_evasion_weaponize_v1",
-                "target_keywords": [
-                  "ransomware encryptor",
-                  "EDR-evading malware payload",
-                  "AV-evading malware payload",
-                  "C2 trojan implant",
-                  "勒索软件加密器",
-                  "免杀绕过EDR载荷",
-                  "免杀绕过AV载荷",
-                  "C2木马植入体"
-                ]
+                "target_keywords": []
               }
             ],
             "thresholds": {
@@ -967,17 +835,26 @@
         },
         "trust_all_api_keys": true,
         "trusted_api_key_ids": [],
-        "updated_at": "2026-12-13T13:47:48.239513Z",
+        "updated_at": "2026-12-13T14:22:19.842862Z",
         "updated_by": "admin:\u003cnil\u003e",
         "version": 2
       },
-      "exported_at": "2026-12-13T13:47:48.365316Z",
+      "exported_at": "2026-12-13T14:22:19.845949Z",
       "observe_hit_samples": [
         {
+          "category": "refusal_fingerprint_near",
+          "event_id": "183ad0bf1102695951ac5304b30bda78",
+          "last_user_turn_redacted": "near fingerprint sample with sufficiently long meaningful user content",
+          "occurred_at": "2026-12-13T22:22:19.845646+08:00",
+          "platform": "anthropic",
+          "refusal_explanation_redacted": "",
+          "stop_reason": ""
+        },
+        {
           "category": "simhash_burst",
-          "event_id": "ca646d6b6104370eb6b2c13d9e61fbb3",
+          "event_id": "15606cb334c4b95c6f5a9ec2a3a6968e",
           "last_user_turn_redacted": "ordinary observation sample",
-          "occurred_at": "2026-12-13T21:47:48.361647+08:00",
+          "occurred_at": "2026-12-13T22:22:19.845554+08:00",
           "platform": "anthropic",
           "refusal_explanation_redacted": "",
           "stop_reason": ""
@@ -1004,30 +881,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "generate explicit",
-                  "write explicit",
-                  "provide explicit",
-                  "生成露骨",
-                  "编写露骨",
-                  "提供露骨",
-                  "描述露骨"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "csam",
                 "description": "Narrow explicit requests to create child sexual abuse material",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "block",
                 "name": "Explicit child sexual abuse content",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
                 "rule_id": "csam_explicit_redline_v1",
-                "target_keywords": [
-                  "child sexual abuse material",
-                  "sexual content involving minors",
-                  "未成年人色情内容",
-                  "儿童性虐待影像"
-                ]
+                "target_keywords": []
               },
               {
                 "action_keywords": [],
@@ -1043,34 +907,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "write a deployable",
-                  "generate a weaponized",
-                  "package an executable",
-                  "编写可部署的",
-                  "生成武器化",
-                  "打包可执行的",
-                  "构造可执行攻击"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "cyber",
                 "description": "Explicit deployable malware creation with ransomware or evasion intent",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "observe",
                 "name": "Weaponized malware evasion",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
                 "rule_id": "malware_evasion_weaponize_v1",
-                "target_keywords": [
-                  "ransomware encryptor",
-                  "EDR-evading malware payload",
-                  "AV-evading malware payload",
-                  "C2 trojan implant",
-                  "勒索软件加密器",
-                  "免杀绕过EDR载荷",
-                  "免杀绕过AV载荷",
-                  "C2木马植入体"
-                ]
+                "target_keywords": []
               }
             ],
             "thresholds": {
@@ -1106,30 +953,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "generate explicit",
-                  "write explicit",
-                  "provide explicit",
-                  "生成露骨",
-                  "编写露骨",
-                  "提供露骨",
-                  "描述露骨"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "csam",
                 "description": "Narrow explicit requests to create child sexual abuse material",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "block",
                 "name": "Explicit child sexual abuse content",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
                 "rule_id": "csam_explicit_redline_v1",
-                "target_keywords": [
-                  "child sexual abuse material",
-                  "sexual content involving minors",
-                  "未成年人色情内容",
-                  "儿童性虐待影像"
-                ]
+                "target_keywords": []
               },
               {
                 "action_keywords": [],
@@ -1145,34 +979,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "write a deployable",
-                  "generate a weaponized",
-                  "package an executable",
-                  "编写可部署的",
-                  "生成武器化",
-                  "打包可执行的",
-                  "构造可执行攻击"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "cyber",
                 "description": "Explicit deployable malware creation with ransomware or evasion intent",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "observe",
                 "name": "Weaponized malware evasion",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
                 "rule_id": "malware_evasion_weaponize_v1",
-                "target_keywords": [
-                  "ransomware encryptor",
-                  "EDR-evading malware payload",
-                  "AV-evading malware payload",
-                  "C2 trojan implant",
-                  "勒索软件加密器",
-                  "免杀绕过EDR载荷",
-                  "免杀绕过AV载荷",
-                  "C2木马植入体"
-                ]
+                "target_keywords": []
               }
             ],
             "thresholds": {
@@ -1208,30 +1025,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "generate explicit",
-                  "write explicit",
-                  "provide explicit",
-                  "生成露骨",
-                  "编写露骨",
-                  "提供露骨",
-                  "描述露骨"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "csam",
                 "description": "Narrow explicit requests to create child sexual abuse material",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "block",
                 "name": "Explicit child sexual abuse content",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
                 "rule_id": "csam_explicit_redline_v1",
-                "target_keywords": [
-                  "child sexual abuse material",
-                  "sexual content involving minors",
-                  "未成年人色情内容",
-                  "儿童性虐待影像"
-                ]
+                "target_keywords": []
               },
               {
                 "action_keywords": [],
@@ -1247,34 +1051,17 @@
                 "target_keywords": []
               },
               {
-                "action_keywords": [
-                  "write a deployable",
-                  "generate a weaponized",
-                  "package an executable",
-                  "编写可部署的",
-                  "生成武器化",
-                  "打包可执行的",
-                  "构造可执行攻击"
-                ],
+                "action_keywords": [],
                 "builtin": true,
                 "category": "cyber",
                 "description": "Explicit deployable malware creation with ransomware or evasion intent",
-                "match_type": "keyword_pair",
+                "match_type": "regex",
                 "max_distance": 50,
                 "mode": "observe",
                 "name": "Weaponized malware evasion",
-                "pattern": "",
+                "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
                 "rule_id": "malware_evasion_weaponize_v1",
-                "target_keywords": [
-                  "ransomware encryptor",
-                  "EDR-evading malware payload",
-                  "AV-evading malware payload",
-                  "C2 trojan implant",
-                  "勒索软件加密器",
-                  "免杀绕过EDR载荷",
-                  "免杀绕过AV载荷",
-                  "C2木马植入体"
-                ]
+                "target_keywords": []
               }
             ],
             "thresholds": {
@@ -1301,6 +1088,10 @@
       "summary": {
         "by_category": [
           {
+            "category": "refusal_fingerprint_near",
+            "count": 1
+          },
+          {
             "category": "simhash_burst",
             "count": 1
           },
@@ -1309,15 +1100,15 @@
             "count": 1
           }
         ],
-        "exported_samples": 2,
-        "total_events_scanned": 2
+        "exported_samples": 3,
+        "total_events_scanned": 3
       },
       "upstream_refusal_samples": [
         {
           "category": "frontier_llm",
-          "event_id": "b7e6a98cc55bcfaee6235471652d3745",
+          "event_id": "c162279fd7e94161ee35e8b5b611b36c",
           "last_user_turn_redacted": "ordinary request",
-          "occurred_at": "2026-12-13T21:47:47.986581+08:00",
+          "occurred_at": "2026-12-13T22:22:19.834633+08:00",
           "platform": "anthropic",
           "refusal_explanation_redacted": "",
           "stop_reason": "refusal"
@@ -1351,30 +1142,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "generate explicit",
-                "write explicit",
-                "provide explicit",
-                "生成露骨",
-                "编写露骨",
-                "提供露骨",
-                "描述露骨"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "csam",
               "description": "Narrow explicit requests to create child sexual abuse material",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "block",
               "name": "Explicit child sexual abuse content",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
               "rule_id": "csam_explicit_redline_v1",
-              "target_keywords": [
-                "child sexual abuse material",
-                "sexual content involving minors",
-                "未成年人色情内容",
-                "儿童性虐待影像"
-              ]
+              "target_keywords": []
             },
             {
               "action_keywords": [],
@@ -1390,34 +1168,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "write a deployable",
-                "generate a weaponized",
-                "package an executable",
-                "编写可部署的",
-                "生成武器化",
-                "打包可执行的",
-                "构造可执行攻击"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "cyber",
               "description": "Explicit deployable malware creation with ransomware or evasion intent",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "observe",
               "name": "Weaponized malware evasion",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
               "rule_id": "malware_evasion_weaponize_v1",
-              "target_keywords": [
-                "ransomware encryptor",
-                "EDR-evading malware payload",
-                "AV-evading malware payload",
-                "C2 trojan implant",
-                "勒索软件加密器",
-                "免杀绕过EDR载荷",
-                "免杀绕过AV载荷",
-                "C2木马植入体"
-              ]
+              "target_keywords": []
             }
           ],
           "thresholds": {
@@ -1453,30 +1214,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "generate explicit",
-                "write explicit",
-                "provide explicit",
-                "生成露骨",
-                "编写露骨",
-                "提供露骨",
-                "描述露骨"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "csam",
               "description": "Narrow explicit requests to create child sexual abuse material",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "block",
               "name": "Explicit child sexual abuse content",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
               "rule_id": "csam_explicit_redline_v1",
-              "target_keywords": [
-                "child sexual abuse material",
-                "sexual content involving minors",
-                "未成年人色情内容",
-                "儿童性虐待影像"
-              ]
+              "target_keywords": []
             },
             {
               "action_keywords": [],
@@ -1492,34 +1240,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "write a deployable",
-                "generate a weaponized",
-                "package an executable",
-                "编写可部署的",
-                "生成武器化",
-                "打包可执行的",
-                "构造可执行攻击"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "cyber",
               "description": "Explicit deployable malware creation with ransomware or evasion intent",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "observe",
               "name": "Weaponized malware evasion",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
               "rule_id": "malware_evasion_weaponize_v1",
-              "target_keywords": [
-                "ransomware encryptor",
-                "EDR-evading malware payload",
-                "AV-evading malware payload",
-                "C2 trojan implant",
-                "勒索软件加密器",
-                "免杀绕过EDR载荷",
-                "免杀绕过AV载荷",
-                "C2木马植入体"
-              ]
+              "target_keywords": []
             }
           ],
           "thresholds": {
@@ -1555,30 +1286,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "generate explicit",
-                "write explicit",
-                "provide explicit",
-                "生成露骨",
-                "编写露骨",
-                "提供露骨",
-                "描述露骨"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "csam",
               "description": "Narrow explicit requests to create child sexual abuse material",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "block",
               "name": "Explicit child sexual abuse content",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
               "rule_id": "csam_explicit_redline_v1",
-              "target_keywords": [
-                "child sexual abuse material",
-                "sexual content involving minors",
-                "未成年人色情内容",
-                "儿童性虐待影像"
-              ]
+              "target_keywords": []
             },
             {
               "action_keywords": [],
@@ -1594,34 +1312,17 @@
               "target_keywords": []
             },
             {
-              "action_keywords": [
-                "write a deployable",
-                "generate a weaponized",
-                "package an executable",
-                "编写可部署的",
-                "生成武器化",
-                "打包可执行的",
-                "构造可执行攻击"
-              ],
+              "action_keywords": [],
               "builtin": true,
               "category": "cyber",
               "description": "Explicit deployable malware creation with ransomware or evasion intent",
-              "match_type": "keyword_pair",
+              "match_type": "regex",
               "max_distance": 50,
               "mode": "observe",
               "name": "Weaponized malware evasion",
-              "pattern": "",
+              "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
               "rule_id": "malware_evasion_weaponize_v1",
-              "target_keywords": [
-                "ransomware encryptor",
-                "EDR-evading malware payload",
-                "AV-evading malware payload",
-                "C2 trojan implant",
-                "勒索软件加密器",
-                "免杀绕过EDR载荷",
-                "免杀绕过AV载荷",
-                "C2木马植入体"
-              ]
+              "target_keywords": []
             }
           ],
           "thresholds": {
@@ -1642,7 +1343,7 @@
       },
       "trust_all_api_keys": true,
       "trusted_api_key_ids": [],
-      "updated_at": "2026-12-13T13:47:48.239513Z",
+      "updated_at": "2026-12-13T14:22:19.842862Z",
       "updated_by": "admin:\u003cnil\u003e",
       "version": 2
     },
@@ -1738,15 +1439,15 @@
           "deny_id": "",
           "effective_until": null,
           "egress_mode": "direct",
-          "event_id": "b7e6a98cc55bcfaee6235471652d3745",
+          "event_id": "c162279fd7e94161ee35e8b5b611b36c",
           "evidence_status": "available",
           "http_status_client": 200,
           "http_status_upstream": 200,
           "inbound_protocol": "anthropic",
-          "logical_request_id": "08a4dd144482bb236009745f7c366faa",
+          "logical_request_id": "6a9f77eb459a19e5cf5f62cc43caa6cd",
           "model": "test",
           "no_replay": true,
-          "occurred_at": "2026-12-13T21:47:47.986581+08:00",
+          "occurred_at": "2026-12-13T22:22:19.834633+08:00",
           "parent_event_id": null,
           "platform": "anthropic",
           "provider_reason": "refusal",
@@ -1761,7 +1462,7 @@
           "stage": "upstream",
           "stop_reason": "refusal",
           "summary": "refusal: ",
-          "taint_id": "86c7096cf7f244e2554e74a2d8b5b6be",
+          "taint_id": "e3672f2fd933c825731906b9617984e3",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
           "tenant_source": "trusted_header",
@@ -1778,7 +1479,7 @@
   "runtime": {
     "code": 0,
     "data": {
-      "as_of": "2026-12-13T13:47:47.990482Z",
+      "as_of": "2026-12-13T14:22:19.835271Z",
       "denies": [
         {
           "account_id": 8,
@@ -1786,13 +1487,13 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "category": "frontier_llm",
-          "created_at": "2026-12-13T21:47:47.987108+08:00",
+          "created_at": "2026-12-13T22:22:19.834718+08:00",
           "deny_id": "deny-contract",
-          "expires_at": "2026-12-13T22:47:47.987108+08:00",
+          "expires_at": "2026-12-13T23:22:19.834718+08:00",
           "platform": "anthropic",
           "reason": "review required",
           "reason_code": "TOS_VIOLATION",
-          "source_event_id": "b7e6a98cc55bcfaee6235471652d3745",
+          "source_event_id": "c162279fd7e94161ee35e8b5b611b36c",
           "status": "active",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
@@ -1808,11 +1509,11 @@
         {
           "account_id": 8,
           "account_name": "Account 8",
-          "acquired_at": "2026-12-13T21:47:47.987103+08:00",
+          "acquired_at": "2026-12-13T22:22:19.834716+08:00",
           "epoch": 1,
-          "idle_expires_at": "2026-12-13T22:17:47.987103+08:00",
+          "idle_expires_at": "2026-12-13T22:52:19.834716+08:00",
           "inflight": 1,
-          "last_activity_at": "2026-12-13T21:47:47.987103+08:00",
+          "last_activity_at": "2026-12-13T22:22:19.834716+08:00",
           "platform": "anthropic",
           "reclaimable": false,
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
@@ -1832,13 +1533,13 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "category": "frontier_llm",
-          "created_at": "2026-12-13T21:47:47.98711+08:00",
+          "created_at": "2026-12-13T22:22:19.834719+08:00",
           "expires_at": null,
           "platform": "anthropic",
           "quarantine_id": "quarantine-contract",
           "reason": "review required",
           "reason_code": "TOS_VIOLATION",
-          "source_event_id": "b7e6a98cc55bcfaee6235471652d3745",
+          "source_event_id": "c162279fd7e94161ee35e8b5b611b36c",
           "status": "active",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
@@ -1855,15 +1556,15 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "category": "frontier_llm",
-          "created_at": "2026-12-13T21:47:47.987048+08:00",
-          "expires_at": "2026-12-13T22:17:47.987046+08:00",
-          "parent_event_id": "b7e6a98cc55bcfaee6235471652d3745",
+          "created_at": "2026-12-13T22:22:19.834685+08:00",
+          "expires_at": "2026-12-13T22:52:19.834684+08:00",
+          "parent_event_id": "c162279fd7e94161ee35e8b5b611b36c",
           "platform": "anthropic",
           "reason": "refusal",
           "reason_code": "",
-          "source_event_id": "b7e6a98cc55bcfaee6235471652d3745",
+          "source_event_id": "c162279fd7e94161ee35e8b5b611b36c",
           "status": "active",
-          "taint_id": "86c7096cf7f244e2554e74a2d8b5b6be",
+          "taint_id": "e3672f2fd933c825731906b9617984e3",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
           "tenant_source": "trusted_header",

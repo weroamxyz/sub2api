@@ -21,7 +21,7 @@ type Store struct {
 	fingerprintMu         sync.Mutex
 	fingerprintChecked    time.Time
 	fingerprintGeneration uint64
-	fingerprintCache      []RefusalFingerprint
+	fingerprintCache      fingerprintSnapshot
 	policy                *Policy
 	mu                    sync.RWMutex
 	events                map[string]Event

@@ -35,6 +35,7 @@ RUN pnpm install --frozen-lockfile
 # Copy only that subtree to keep the build dependency minimal.
 COPY frontend/ ./
 COPY docs/legal/ /app/docs/legal/
+COPY backend/internal/guard/testdata/builtin_rules.json /app/backend/internal/guard/testdata/builtin_rules.json
 RUN pnpm run build
 
 # -----------------------------------------------------------------------------

@@ -49,8 +49,8 @@ export async function applyGovernanceAction(
     )
   ).data
 }
-export async function listFingerprints(platform?: string, status?: string, signal?: AbortSignal): Promise<{items: RefusalFingerprint[]}> {
- return (await apiClient.get<{items: RefusalFingerprint[]}>(`${basePath}/fingerprints`, {params:{platform,status},signal})).data
+export async function listFingerprints(platform?: string, status?: string, signal?: AbortSignal, page: {limit?: number; offset?: number} = {}): Promise<{items: RefusalFingerprint[]; limit: number; offset: number}> {
+ return (await apiClient.get<{items: RefusalFingerprint[]; limit: number; offset: number}>(`${basePath}/fingerprints`, {params:{platform,status,...page},signal})).data
 }
 export const guardAPI = {
   listFingerprints,

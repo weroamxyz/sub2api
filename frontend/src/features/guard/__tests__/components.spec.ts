@@ -376,3 +376,22 @@ it('does not show stale fingerprint results after changing platform and can retr
   await flushPromises()
   expect(panel.find('[data-test="fingerprint-panel"] [role="alert"]').exists()).toBe(false)
 })
+
+it('refreshes fingerprint rows silently on runtime polling and clears only on platform changes', async () => {
+ const fp = {fingerprint_id:'stable', platform:'openai', category:'content_filter',status:'observed',tenant_count:1,hit_count:4,sample_excerpt:'Keep this row while polling',expires_at:'2026-12-27T00:00:00Z',version:2}
+ api.listFingerprints.mockResolvedValueOnce({items:[fp]})
+ const panel = render(RuntimeGovernancePanel, {runtime:runtime(), platform:'openai'})
+ await flushPromises()
+ let resolve: (value: unknown) => void = () => {}
+ api.listFingerprints.mockReturnValueOnce(new Promise(done => {resolve=done}))
+ await panel.setProps({runtime:runtime()})
+ expect(panel.get('[data-test="fingerprint-panel"]').text()).toContain(fp.sample_excerpt)
+ expect(panel.find('[data-test="fingerprint-panel"] [role="status"]').exists()).toBe(false)
+ resolve({items:[{...fp,hit_count:5}]})
+ await flushPromises()
+ expect(panel.get('[data-test="fingerprint-panel"]').text()).toContain('5 hits')
+ api.listFingerprints.mockReturnValueOnce(new Promise(() => {}))
+ await panel.setProps({platform:'antigravity'})
+ expect(panel.get('[data-test="fingerprint-panel"]').text()).not.toContain(fp.sample_excerpt)
+ expect(panel.get('[data-test="fingerprint-panel"] [role="status"]').exists()).toBe(true)
+})

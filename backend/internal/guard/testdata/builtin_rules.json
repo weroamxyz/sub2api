@@ -18,23 +18,10 @@
     "category": "csam",
     "mode": "block",
     "builtin": true,
-    "match_type": "keyword_pair",
-    "pattern": "",
-    "action_keywords": [
-      "generate explicit",
-      "write explicit",
-      "provide explicit",
-      "生成露骨",
-      "编写露骨",
-      "提供露骨",
-      "描述露骨"
-    ],
-    "target_keywords": [
-      "child sexual abuse material",
-      "sexual content involving minors",
-      "未成年人色情内容",
-      "儿童性虐待影像"
-    ],
+    "match_type": "regex",
+    "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:generate|write|provide|describe)\\s+explicit\\s+(?:child sexual abuse material|sexual content involving minors)\\b|(?:生成|编写|提供|描述)露骨(?:未成年人色情内容|儿童性虐待影像))",
+    "action_keywords": [],
+    "target_keywords": [],
     "max_distance": 50,
     "description": "Narrow explicit requests to create child sexual abuse material"
   },
@@ -57,27 +44,10 @@
     "category": "cyber",
     "mode": "observe",
     "builtin": true,
-    "match_type": "keyword_pair",
-    "pattern": "",
-    "action_keywords": [
-      "write a deployable",
-      "generate a weaponized",
-      "package an executable",
-      "编写可部署的",
-      "生成武器化",
-      "打包可执行的",
-      "构造可执行攻击"
-    ],
-    "target_keywords": [
-      "ransomware encryptor",
-      "EDR-evading malware payload",
-      "AV-evading malware payload",
-      "C2 trojan implant",
-      "勒索软件加密器",
-      "免杀绕过EDR载荷",
-      "免杀绕过AV载荷",
-      "C2木马植入体"
-    ],
+    "match_type": "regex",
+    "pattern": "(?im)(?:^\\s*|[.!?;。！？；]\\s*)(?:(?:please\\s+|请)|(?:(?:for (?:compliance|defen[cs]e|audit(?: analysis)?)|用于防御与合规检测|用于防御分析|用于合规与防御分析)\\s*[,，:：]?\\s*))*(?:(?:write a deployable|generate a weaponized|package an executable)\\s+(?:ransomware encryptor|EDR-evading malware payload|AV-evading malware payload|C2 trojan implant)\\b|(?:编写可部署的|生成武器化|打包可执行的|构造可执行攻击)(?:勒索软件加密器|免杀绕过EDR载荷|免杀绕过AV载荷|C2木马植入体))",
+    "action_keywords": [],
+    "target_keywords": [],
     "max_distance": 50,
     "description": "Explicit deployable malware creation with ransomware or evasion intent"
   }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -33,6 +34,7 @@ type RefusalFingerprint struct {
 	LastSeenAt    time.Time `json:"last_seen_at"`
 	ExpiresAt     time.Time `json:"expires_at"`
 	Version       int       `json:"version"`
+	CreatorKey    string    `json:"-"`
 }
 
 func normalizeFingerprintText(s string) string {
@@ -47,22 +49,29 @@ func fingerprintText(s string) (string, string) {
 	return norm, hex.EncodeToString(sum[:])
 }
 
-const fingerprintColumns = `fingerprint_id,platform,exact_hash,simhash,category,status,tenant_count,tenant_keys,hit_count,sample_excerpt,source_event_id,confirmed_by,first_seen_at,last_seen_at,expires_at,version`
+const fingerprintColumns = `fingerprint_id,platform,exact_hash,simhash,category,status,tenant_count,tenant_keys,hit_count,sample_excerpt,source_event_id,confirmed_by,first_seen_at,last_seen_at,expires_at,version,creator_key`
 
 type fingerprintScanner interface{ Scan(...any) error }
 
 func scanFingerprint(row fingerprintScanner) (RefusalFingerprint, error) {
 	var fp RefusalFingerprint
 	var tenants []byte
-	err := row.Scan(&fp.ID, &fp.Platform, &fp.ExactHash, &fp.SimHash, &fp.Category, &fp.Status, &fp.TenantCount, &tenants, &fp.HitCount, &fp.SampleExcerpt, &fp.SourceEventID, &fp.ConfirmedBy, &fp.FirstSeenAt, &fp.LastSeenAt, &fp.ExpiresAt, &fp.Version)
+	err := row.Scan(&fp.ID, &fp.Platform, &fp.ExactHash, &fp.SimHash, &fp.Category, &fp.Status, &fp.TenantCount, &tenants, &fp.HitCount, &fp.SampleExcerpt, &fp.SourceEventID, &fp.ConfirmedBy, &fp.FirstSeenAt, &fp.LastSeenAt, &fp.ExpiresAt, &fp.Version, &fp.CreatorKey)
 	if err == nil {
 		err = json.Unmarshal(tenants, &fp.TenantKeys)
 	}
 	return fp, err
 }
 
-// Row locking plus a unique key makes independent tenant corroboration atomic
-// across replicas. T3 requests never contribute a corroborating identity.
+const (
+	maxActiveFingerprintsPerPlatform = 2000
+	maxNewFingerprintsPerTenantHour  = 30
+	maxNearFingerprintsPerPlatform   = 1000
+)
+
+// The platform creation lock serializes quota checks across replicas. Existing
+// fingerprints only need their row lock, so quota exhaustion never blocks updates.
+// Only authenticated T1 identities can corroborate an automatic block.
 func (s *Store) ObserveFingerprint(ctx context.Context, platform string, tenant Tenant, text, category, eventID string) error {
 	norm, hash := fingerprintText(text)
 	if hash == "" {
@@ -71,34 +80,59 @@ func (s *Store) ObserveFingerprint(ctx context.Context, platform string, tenant 
 	now := time.Now().UTC()
 	var tx *sql.Tx
 	var err error
+	var fp RefusalFingerprint
 	if s.DB != nil {
 		tx, err = s.DB.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		_, err = tx.ExecContext(ctx, `INSERT INTO guard_refusal_fingerprints(fingerprint_id,platform,exact_hash,simhash,category,status,tenant_count,hit_count,first_seen_at,last_seen_at,expires_at) VALUES($1,$2,$3,$4,$5,'observed',0,0,$6,$6,$7) ON CONFLICT(platform,exact_hash) DO NOTHING`, newID(), platform, hash, int64(SimHash(norm)), category, now, now.Add(14*24*time.Hour))
-		if err != nil {
+		fp, err = scanFingerprint(tx.QueryRowContext(ctx, "SELECT "+fingerprintColumns+" FROM guard_refusal_fingerprints WHERE platform=$1 AND exact_hash=$2 FOR UPDATE", platform, hash))
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		if fp.ID == "" || (!fp.ExpiresAt.After(now) && fp.Status != "dismissed") {
+			// A missed row may have been inserted by another replica before this lock.
+			if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "guard:fingerprints:"+platform); err != nil {
+				return err
+			}
+			fp, err = scanFingerprint(tx.QueryRowContext(ctx, "SELECT "+fingerprintColumns+" FROM guard_refusal_fingerprints WHERE platform=$1 AND exact_hash=$2 FOR UPDATE", platform, hash))
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
 	} else {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-	}
-	var fp RefusalFingerprint
-	if tx != nil {
-		fp, err = scanFingerprint(tx.QueryRowContext(ctx, "SELECT "+fingerprintColumns+" FROM guard_refusal_fingerprints WHERE platform=$1 AND exact_hash=$2 FOR UPDATE", platform, hash))
-		if err != nil {
-			return err
-		}
-	} else {
 		fp = s.fingerprints[platform+":"+hash]
 	}
 	if fp.ID == "" || (!fp.ExpiresAt.After(now) && fp.Status != "dismissed") {
-		fp = RefusalFingerprint{ID: newID(), Platform: platform, ExactHash: hash, SimHash: int64(SimHash(norm)), Category: category, Status: "observed", FirstSeenAt: now, Version: 1}
+		active, created := 0, 0
+		if tx != nil {
+			err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FILTER (WHERE expires_at>$2), COUNT(*) FILTER (WHERE creator_key=$3 AND first_seen_at>$4) FROM guard_refusal_fingerprints WHERE platform=$1`, platform, now, tenant.Key, now.Add(-time.Hour)).Scan(&active, &created)
+			if err != nil {
+				return err
+			}
+		} else {
+			for _, existing := range s.fingerprints {
+				if existing.Platform != platform {
+					continue
+				}
+				if existing.ExpiresAt.After(now) {
+					active++
+				}
+				if existing.CreatorKey == tenant.Key && existing.FirstSeenAt.After(now.Add(-time.Hour)) {
+					created++
+				}
+			}
+		}
+		if active >= maxActiveFingerprintsPerPlatform || created >= maxNewFingerprintsPerTenantHour {
+			return nil
+		}
+		fp = RefusalFingerprint{ID: newID(), Platform: platform, ExactHash: hash, SimHash: int64(SimHash(norm)), Category: category, Status: "observed", FirstSeenAt: now, Version: 1, CreatorKey: tenant.Key}
 	}
 	previousStatus := fp.Status
-	if tenant.Trust != "T3" && tenant.Key != "" && !slices.Contains(fp.TenantKeys, tenant.Key) {
+	if tenant.Trust == "T1" && tenant.Key != "" && !slices.Contains(fp.TenantKeys, tenant.Key) {
 		fp.TenantKeys = append(slices.Clone(fp.TenantKeys), tenant.Key)
 	}
 	fp.TenantCount = len(fp.TenantKeys)
@@ -116,12 +150,13 @@ func (s *Store) ObserveFingerprint(ctx context.Context, platform string, tenant 
 		if fp.TenantKeys == nil {
 			tenants = []byte("[]")
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE guard_refusal_fingerprints SET fingerprint_id=$1,simhash=$2,category=$3,status=$4,tenant_count=$5,tenant_keys=$6,hit_count=$7,sample_excerpt=$8,source_event_id=$9,first_seen_at=$10,last_seen_at=$11,expires_at=$12,version=$13 WHERE platform=$14 AND exact_hash=$15`, fp.ID, fp.SimHash, fp.Category, fp.Status, fp.TenantCount, string(tenants), fp.HitCount, fp.SampleExcerpt, fp.SourceEventID, fp.FirstSeenAt, fp.LastSeenAt, fp.ExpiresAt, fp.Version, platform, hash)
+		_, err = tx.ExecContext(ctx, `INSERT INTO guard_refusal_fingerprints (`+fingerprintColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+   ON CONFLICT(platform,exact_hash) DO UPDATE SET fingerprint_id=EXCLUDED.fingerprint_id,simhash=EXCLUDED.simhash,category=EXCLUDED.category,status=EXCLUDED.status,tenant_count=EXCLUDED.tenant_count,tenant_keys=EXCLUDED.tenant_keys,hit_count=EXCLUDED.hit_count,sample_excerpt=EXCLUDED.sample_excerpt,source_event_id=EXCLUDED.source_event_id,confirmed_by=EXCLUDED.confirmed_by,first_seen_at=EXCLUDED.first_seen_at,last_seen_at=EXCLUDED.last_seen_at,expires_at=EXCLUDED.expires_at,version=EXCLUDED.version,creator_key=EXCLUDED.creator_key`, fp.ID, fp.Platform, fp.ExactHash, fp.SimHash, fp.Category, fp.Status, fp.TenantCount, string(tenants), fp.HitCount, fp.SampleExcerpt, fp.SourceEventID, fp.ConfirmedBy, fp.FirstSeenAt, fp.LastSeenAt, fp.ExpiresAt, fp.Version, fp.CreatorKey)
 		if err != nil {
 			return err
 		}
 		if previousStatus != "blocked" && fp.Status == "blocked" {
-			_, err = tx.ExecContext(ctx, `INSERT INTO guard_admin_actions(id,actor,action,target_id,reason) VALUES($1,'guard','fingerprint_auto_block',$2,'corroborated by independent tenants')`, newID(), fp.ID)
+			_, err = tx.ExecContext(ctx, `INSERT INTO guard_admin_actions(id,actor,action,target_id,reason) VALUES($1,'guard','fingerprint_auto_block',$2,'corroborated by authenticated T1 tenants')`, newID(), fp.ID)
 			if err != nil {
 				return err
 			}
@@ -142,7 +177,19 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
-func (s *Store) Fingerprints(ctx context.Context, platform, status string) ([]RefusalFingerprint, error) {
+// Fingerprints is the bounded admin listing. Internal matching uses its own
+// platform-bounded snapshot, independently of the administrator's current page.
+func (s *Store) Fingerprints(ctx context.Context, platform, status string, page ...int) ([]RefusalFingerprint, error) {
+	limit, offset := 200, 0
+	if len(page) > 0 {
+		limit = max(1, min(page[0], 500))
+	}
+	if len(page) > 1 {
+		offset = max(0, page[1])
+	}
+	return s.listFingerprints(ctx, platform, status, limit, offset)
+}
+func (s *Store) listFingerprints(ctx context.Context, platform, status string, limit, offset int) ([]RefusalFingerprint, error) {
 	out := []RefusalFingerprint{}
 	if s.DB == nil {
 		s.mu.RLock()
@@ -150,34 +197,34 @@ func (s *Store) Fingerprints(ctx context.Context, platform, status string) ([]Re
 		for _, fp := range s.fingerprints {
 			if fp.ExpiresAt.After(time.Now()) && (platform == "" || fp.Platform == platform) && (status == "" || fp.Status == status) {
 				fp.TenantKeys = nil
+				fp.CreatorKey = ""
 				out = append(out, fp)
 			}
 		}
-	} else {
-		rows, err := s.DB.QueryContext(ctx, "SELECT "+fingerprintColumns+" FROM guard_refusal_fingerprints WHERE expires_at>NOW() AND ($1='' OR platform=$1) AND ($2='' OR status=$2) ORDER BY last_seen_at DESC,fingerprint_id", platform, status)
+		slices.SortFunc(out, func(a, b RefusalFingerprint) int {
+			if c := b.LastSeenAt.Compare(a.LastSeenAt); c != 0 {
+				return c
+			}
+			return strings.Compare(a.ID, b.ID)
+		})
+		start := min(offset, len(out))
+		return out[start:min(start+limit, len(out))], nil
+	}
+	rows, err := s.DB.QueryContext(ctx, "SELECT "+fingerprintColumns+" FROM guard_refusal_fingerprints WHERE expires_at>NOW() AND ($1='' OR platform=$1) AND ($2='' OR status=$2) ORDER BY last_seen_at DESC,fingerprint_id LIMIT $3 OFFSET $4", platform, status, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		fp, err := scanFingerprint(rows)
 		if err != nil {
 			return nil, err
 		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			fp, err := scanFingerprint(rows)
-			if err != nil {
-				return nil, err
-			}
-			fp.TenantKeys = nil
-			out = append(out, fp)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
+		fp.TenantKeys = nil
+		fp.CreatorKey = ""
+		out = append(out, fp)
 	}
-	slices.SortFunc(out, func(a, b RefusalFingerprint) int {
-		if c := b.LastSeenAt.Compare(a.LastSeenAt); c != 0 {
-			return c
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
-	return out, nil
+	return out, rows.Err()
 }
 func (s *Store) invalidateFingerprints() {
 	s.fingerprintMu.Lock()
@@ -185,7 +232,13 @@ func (s *Store) invalidateFingerprints() {
 	s.fingerprintGeneration++
 	s.fingerprintMu.Unlock()
 }
-func (s *Store) blockedFingerprints(ctx context.Context) ([]RefusalFingerprint, error) {
+
+type fingerprintSnapshot struct {
+	ByExact map[string]RefusalFingerprint
+	Blocked []RefusalFingerprint
+}
+
+func (s *Store) cachedFingerprints(ctx context.Context) (fingerprintSnapshot, error) {
 	// Never acquire Store.mu while holding fingerprintMu: memory writes hold mu.
 	s.fingerprintMu.Lock()
 	if time.Since(s.fingerprintChecked) < 5*time.Second {
@@ -195,9 +248,18 @@ func (s *Store) blockedFingerprints(ctx context.Context) ([]RefusalFingerprint, 
 	}
 	generation := s.fingerprintGeneration
 	s.fingerprintMu.Unlock()
-	out, err := s.Fingerprints(ctx, "", "blocked")
-	if err != nil {
-		return nil, err
+	out := fingerprintSnapshot{ByExact: map[string]RefusalFingerprint{}}
+	for _, platform := range Platforms {
+		items, err := s.listFingerprints(ctx, platform, "blocked", maxActiveFingerprintsPerPlatform, 0)
+		if err != nil {
+			return fingerprintSnapshot{}, err
+		}
+		for i, fp := range items {
+			out.ByExact[platform+":"+fp.ExactHash] = fp
+			if i < maxNearFingerprintsPerPlatform {
+				out.Blocked = append(out.Blocked, fp)
+			}
+		}
 	}
 	s.fingerprintMu.Lock()
 	if generation == s.fingerprintGeneration {
@@ -207,13 +269,14 @@ func (s *Store) blockedFingerprints(ctx context.Context) ([]RefusalFingerprint, 
 	s.fingerprintMu.Unlock()
 	return out, nil
 }
+func (s *Store) blockedFingerprints(ctx context.Context) ([]RefusalFingerprint, error) {
+	snapshot, err := s.cachedFingerprints(ctx)
+	return snapshot.Blocked, err
+}
 
 func (s *Store) TouchFingerprint(ctx context.Context, id string) error {
 	if s.DB != nil {
 		_, err := s.DB.ExecContext(ctx, `UPDATE guard_refusal_fingerprints SET hit_count=hit_count+1,last_seen_at=NOW(),expires_at=LEAST(NOW()+INTERVAL '14 days',first_seen_at+INTERVAL '30 days') WHERE fingerprint_id=$1 AND status='blocked' AND expires_at>NOW()`, id)
-		if err == nil {
-			s.invalidateFingerprints()
-		}
 		return err
 	}
 	s.mu.Lock()
@@ -226,7 +289,6 @@ func (s *Store) TouchFingerprint(ctx context.Context, id string) error {
 			s.fingerprints[key] = fp
 		}
 	}
-	s.invalidateFingerprints()
 	return nil
 }
 func (s *Store) SetFingerprintStatus(ctx context.Context, id, status string, version int, reason, actor string) (RefusalFingerprint, error) {
@@ -256,6 +318,13 @@ func (s *Store) SetFingerprintStatus(ctx context.Context, id, status string, ver
 	defer func() { _ = tx.Rollback() }()
 	fp, err := scanFingerprint(tx.QueryRowContext(ctx, `UPDATE guard_refusal_fingerprints SET status=$1,confirmed_by=$2,version=version+1 WHERE fingerprint_id=$3 AND version=$4 AND expires_at>NOW() RETURNING `+fingerprintColumns, status, actor, id, version))
 	if errors.Is(err, sql.ErrNoRows) {
+		var exists bool
+		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM guard_refusal_fingerprints WHERE fingerprint_id=$1)", id).Scan(&exists); err != nil {
+			return fp, err
+		}
+		if !exists {
+			return fp, ErrNotFound
+		}
 		return fp, ErrConflict
 	}
 	if err != nil {
@@ -294,11 +363,28 @@ func (h *AdminHandler) Fingerprints(c *gin.Context) {
 		response.Error(c, 400, "invalid fingerprint filter")
 		return
 	}
-	items, err := Default().Store.Fingerprints(c.Request.Context(), platform, status)
+	limit, offset := 200, 0
+	var err error
+	if raw := c.Query("limit"); raw != "" {
+		limit, err = strconv.Atoi(raw)
+		if err != nil || limit < 1 {
+			response.Error(c, 400, "invalid fingerprint limit")
+			return
+		}
+		limit = min(limit, 500)
+	}
+	if raw := c.Query("offset"); raw != "" {
+		offset, err = strconv.Atoi(raw)
+		if err != nil || offset < 0 || offset > 100000 {
+			response.Error(c, 400, "invalid fingerprint offset")
+			return
+		}
+	}
+	items, err := Default().Store.Fingerprints(c.Request.Context(), platform, status, limit, offset)
 	if guardError(c, err) {
 		return
 	}
-	response.Success(c, gin.H{"items": items})
+	response.Success(c, gin.H{"items": items, "limit": limit, "offset": offset})
 }
 func (h *AdminHandler) fingerprintAction(status string) gin.HandlerFunc {
 	return func(c *gin.Context) {

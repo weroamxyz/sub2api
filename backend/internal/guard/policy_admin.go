@@ -258,11 +258,11 @@ func (h *AdminHandler) ExportPolicySamples(c *gin.Context) {
 	observed := []any{}
 	counts := map[string]int{}
 	for _, e := range events {
-		if e.Stage != "upstream" && e.Decision != "observe" {
+		if e.Stage != "upstream" && e.Decision != "observe" && e.Decision != "observe_request" {
 			continue
 		}
 		item := gin.H{"event_id": e.ID, "occurred_at": e.OccurredAt, "platform": e.Platform, "category": e.Category, "stop_reason": e.StopReason, "last_user_turn_redacted": evidenceText(e, "request", "last_user_turn", "text_preview"), "refusal_explanation_redacted": evidenceText(e, "upstream", "refusal_preview")}
-		if e.Decision == "observe" {
+		if e.Decision == "observe" || e.Decision == "observe_request" {
 			observed = append(observed, item)
 		} else {
 			refused = append(refused, item)

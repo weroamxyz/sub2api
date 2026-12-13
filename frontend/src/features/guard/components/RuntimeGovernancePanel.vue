@@ -16,20 +16,24 @@ const fingerprints = ref<RefusalFingerprint[]>([])
 const fingerprintLoading = ref(false)
 const fingerprintError = ref(false)
 let fingerprintRequest: AbortController | undefined
-async function loadFingerprints() {
+async function loadFingerprints(reset = false) {
  fingerprintRequest?.abort()
  const controller = new AbortController()
  fingerprintRequest = controller
- fingerprintLoading.value = true
+ if (reset) {
+  fingerprintLoading.value = true
+  fingerprints.value = []
+ }
  fingerprintError.value = false
- fingerprints.value = []
  try {
   const data = await guardAPI.listFingerprints(props.platform || undefined, undefined, controller.signal)
   if (!controller.signal.aborted) fingerprints.value = data.items
  } catch { if (!controller.signal.aborted) fingerprintError.value = true }
  finally { if (!controller.signal.aborted) fingerprintLoading.value = false }
 }
-watch(() => [props.platform, props.runtime], () => { void loadFingerprints() }, {immediate:true})
+watch(() => [props.platform, props.runtime] as const, ([platform], previous) => {
+ void loadFingerprints(!previous || platform !== previous[0])
+}, {immediate:true})
 onBeforeUnmount(() => fingerprintRequest?.abort())
 function fingerprintAction(fp: RefusalFingerprint, kind: 'fingerprint_block' | 'fingerprint_dismiss') {
  emit('action', {kind, id:fp.fingerprint_id, version:fp.version, label:fp.sample_excerpt})
@@ -242,7 +246,7 @@ const category = (value: string) =>
       <p v-if="fingerprintLoading" role="status" class="mt-3">{{ t('admin.guard.loading') }}</p>
       <div v-else-if="fingerprintError" role="alert" class="mt-3 text-red-600 dark:text-red-300">
         {{ t('admin.guard.loadFailed') }}
-        <button class="btn btn-secondary btn-sm ml-2" @click="loadFingerprints">{{ t('admin.guard.retry') }}</button>
+        <button class="btn btn-secondary btn-sm ml-2" @click="loadFingerprints()">{{ t('admin.guard.retry') }}</button>
       </div>
       <ul v-else class="divide-y divide-gray-100 dark:divide-dark-700">
         <li v-for="fp in fingerprints" :key="fp.fingerprint_id" class="space-y-2 py-4">

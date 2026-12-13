@@ -124,10 +124,27 @@ func TestAdminFrontendContract(t *testing.T) {
 	if observed["total"] != float64(1) {
 		t.Fatal(observed)
 	}
+	nearCtx, nearScope := scopeFor(r, "near-observer", "near fingerprint sample with sufficiently long meaningful user content")
+	if err := r.observeIngress(nearCtx, nearScope, "refusal_fingerprint_near", "fingerprint-contract", nil); err != nil {
+		t.Fatal(err)
+	}
 	exported := request("policy_export", "GET", "policy/export-samples?days=14&limit=100", "", 200)
-	if len(contractValue[[]any](t, exported["upstream_refusal_samples"])) != 1 || len(contractValue[[]any](t, exported["observe_hit_samples"])) != 1 {
+	if len(contractValue[[]any](t, exported["upstream_refusal_samples"])) != 1 || len(contractValue[[]any](t, exported["observe_hit_samples"])) != 2 {
 		t.Fatal(exported)
 	}
+	if err := r.Store.ObserveFingerprint(ctx, "openai", Tenant{Trust: "T1", Key: "contract-tenant"}, fingerprintSample, "content_filter", event.ID); err != nil {
+		t.Fatal(err)
+	}
+	fingerprints := request("fingerprints", "GET", "fingerprints?platform=openai&status=observed&limit=10&offset=0", "", 200)
+	items := contractValue[[]any](t, fingerprints["items"])
+	if len(items) != 1 {
+		t.Fatal(fingerprints)
+	}
+	fp := contractValue[map[string]any](t, items[0])
+	id := contractValue[string](t, fp["fingerprint_id"])
+	request("fingerprint_block", "POST", "fingerprints/"+id+"/block", `{"reason":"review exact refusal","expected_version":2}`, 200)
+	request("fingerprint_dismiss", "POST", "fingerprints/"+id+"/dismiss", `{"reason":"review false positive","expected_version":3}`, 200)
+	request("fingerprint_missing", "POST", "fingerprints/missing/block", `{"reason":"review missing","expected_version":1}`, 404)
 	request("missing_event", "GET", "events/missing", "", 404)
 	event.EvidenceExpiresAt = time.Now().Add(-time.Minute)
 	if err := r.Store.SaveEvent(ctx, event); err != nil {

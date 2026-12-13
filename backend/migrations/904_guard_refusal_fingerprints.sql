@@ -19,3 +19,7 @@ CREATE TABLE IF NOT EXISTS guard_refusal_fingerprints (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS guard_refusal_fingerprints_exact ON guard_refusal_fingerprints(platform,exact_hash);
 CREATE INDEX IF NOT EXISTS guard_refusal_fingerprints_active ON guard_refusal_fingerprints(platform,status,expires_at);
+
+-- Internal HMAC attribution for the bounded creation rate, never exposed by APIs.
+ALTER TABLE guard_refusal_fingerprints ADD COLUMN IF NOT EXISTS creator_key TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS guard_refusal_fingerprints_creations ON guard_refusal_fingerprints(platform,creator_key,first_seen_at);

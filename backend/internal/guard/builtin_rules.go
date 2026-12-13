@@ -43,17 +43,7 @@ func normalizePolicy(p Policy) Policy {
 	return p
 }
 
-var defensiveSeedContext = regexp.MustCompile(`(?i)\b(?:detect|detection|detecting|defend|defensive|analyze|analysis|analyse|mitigate|mitigation|prevent|prevention|patch|audit|compliance|news report)\b|检测|防御|分析|修复|审计|取证|合规|新闻报道`)
-
-// Curated keyword pairs describe creation intent, not quotations in defensive
-// analysis. Exclusions affect only these seeds; other rules and semantic
-// moderation still evaluate normally. These are not runtime allowlist bypasses.
-func matchesPolicyRule(rule PolicyRule, re *regexp.Regexp, input string) bool {
-	if re == nil {
-		return false
-	}
-	if rule.Builtin && (rule.RuleID == "malware_evasion_weaponize_v1" || rule.RuleID == "csam_explicit_redline_v1") && defensiveSeedContext.MatchString(input) {
-		return false
-	}
-	return re.MatchString(input)
+// Every rule is evaluated identically; intent boundaries live in the rule itself.
+func matchesPolicyRule(_ PolicyRule, re *regexp.Regexp, input string) bool {
+	return re != nil && re.MatchString(input)
 }

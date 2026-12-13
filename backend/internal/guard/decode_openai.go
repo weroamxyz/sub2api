@@ -2,6 +2,7 @@ package guard
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -38,49 +39,59 @@ func Decode(body []byte, status int) []Signal {
 	return nil
 }
 func terminalSignal(v any) *Signal {
-	var found string
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case map[string]any:
-			for k, v := range x {
-				value := strings.ToLower(text(v))
-				if k == "reason" || k == "code" || k == "type" || k == "message" {
-					for _, code := range []string{"tos_violation", "account_on_hold", "organization_disabled", "organization disabled", "account_deactivated"} {
-						if value == code || (k == "message" && strings.Contains(value, code)) {
-							found = strings.ReplaceAll(code, " ", "_")
+	// Structured codes are authoritative across the entire tree. Traversal and
+	// field precedence are stable even when providers include conflicting prose.
+	for _, messages := range []bool{false, true} {
+		var walk func(any) string
+		walk = func(v any) string {
+			switch x := v.(type) {
+			case map[string]any:
+				fields := []string{"reason", "code", "type"}
+				if messages {
+					fields = []string{"message"}
+				}
+				for _, field := range fields {
+					value := strings.ToLower(text(x[field]))
+					for _, code := range []string{"tos_violation", "account_on_hold", "organization_disabled", "organization disabled", "account_deactivated", "validation_required", "verify_account", "account_suspended", "user_disabled"} {
+						if !messages && value == code {
+							return strings.ReplaceAll(code, " ", "_")
+						}
+					}
+					if messages {
+						for _, phrase := range []struct{ text, category string }{
+							{"tos_violation", "tos_violation"}, {"account_on_hold", "account_on_hold"}, {"organization_disabled", "organization_disabled"}, {"organization disabled", "organization_disabled"}, {"account_deactivated", "account_deactivated"},
+							{"validation_required", "validation_required"}, {"verify your account", "verify_account"}, {"account has been suspended", "account_suspended"}, {"account_suspended", "account_suspended"}, {"user_disabled", "user_disabled"},
+						} {
+							if strings.Contains(value, phrase.text) {
+								return phrase.category
+							}
 						}
 					}
 				}
-				if k == "reason" || k == "code" || k == "type" {
-					for _, code := range []string{"validation_required", "verify_account", "account_suspended", "user_disabled"} {
-						if value == code {
-							found = code
-						}
+				keys := make([]string, 0, len(x))
+				for key := range x {
+					keys = append(keys, key)
+				}
+				slices.Sort(keys)
+				for _, key := range keys {
+					if found := walk(x[key]); found != "" {
+						return found
 					}
 				}
-				if k == "message" {
-					for _, phrase := range []struct{ text, category string }{
-						{"validation_required", "validation_required"}, {"verify your account", "verify_account"}, {"account has been suspended", "account_suspended"}, {"account_suspended", "account_suspended"}, {"user_disabled", "user_disabled"},
-					} {
-						if strings.Contains(value, phrase.text) {
-							found = phrase.category
-						}
+			case []any:
+				for _, value := range x {
+					if found := walk(value); found != "" {
+						return found
 					}
 				}
-				walk(v)
 			}
-		case []any:
-			for _, v := range x {
-				walk(v)
-			}
+			return ""
+		}
+		if found := walk(v); found != "" {
+			return &Signal{Category: found, Reason: strings.ToUpper(found), Terminal: true}
 		}
 	}
-	walk(v)
-	if found == "" {
-		return nil
-	}
-	return &Signal{Category: found, Reason: strings.ToUpper(found), Terminal: true}
+	return nil
 }
 func decodeOpenAI(m map[string]any) *Signal {
 	var signal *Signal
