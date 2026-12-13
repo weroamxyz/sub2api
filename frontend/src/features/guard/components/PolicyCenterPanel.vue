@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AnalyzerPanel from './AnalyzerPanel.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Select from '@/components/common/Select.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
@@ -57,6 +58,12 @@ const importOpen = ref(false),
   importText = ref(''),
   forceObserve = ref(true),
   imported = ref(false)
+const approvalNotice = ref('')
+async function candidateApproved() {
+  if (hasUnsavedChanges.value) { approvalNotice.value = tr('approvalDraftPreserved'); return }
+  await load()
+  approvalNotice.value = error.value ? '' : tr('approvalLoaded')
+}
 const bundle = ref<SampleExportBundle>()
 const editor = ref<PolicyRule>()
 const modal = ref<HTMLElement>()
@@ -420,6 +427,8 @@ function remove(rule: PolicyRule) {
     <button v-if="!draft || conflict" class="btn btn-secondary" :disabled="busy" @click="load">
       {{ tr('reload') }}
     </button>
+    <AnalyzerPanel @approved="candidateApproved" />
+    <p v-if="approvalNotice" role="status" class="rounded-xl bg-blue-50 p-4 text-blue-800 dark:bg-blue-950/30 dark:text-blue-200">{{ approvalNotice }}</p>
     <template v-if="draft && document && fullDraft">
       <section class="card p-5" data-test="global-switch-card">
         <div class="flex items-center justify-between gap-4">
@@ -568,7 +577,8 @@ function remove(rule: PolicyRule) {
               </div>
               <p v-if="!durationsValid" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-300">{{ tr('durationInvalid') }}</p>
             </section>
-            <section class="card space-y-3 p-5">
+            <details class="card space-y-3 p-5">
+              <summary class="cursor-pointer font-semibold">{{ tr('offlineAdvanced') }}</summary>
               <h2 class="text-lg font-semibold">{{ tr('aiLoop') }}</h2>
               <label class="flex items-center gap-2 text-sm"><input v-model="exportAll" type="checkbox" data-test="export-all" />{{ tr('exportAll') }}</label>
               <p class="text-sm text-gray-500 dark:text-gray-400">
@@ -589,7 +599,7 @@ function remove(rule: PolicyRule) {
               <p v-if="bundle" class="text-sm">
                 {{ tr('exportCount', { count: bundle.summary.exported_samples }) }}
               </p>
-            </section>
+            </details>
             <section class="card p-5" :class="{ 'opacity-60': !draft.enabled || !fullDraft.enabled }">
               <div class="flex items-center justify-between gap-3">
                 <h2 class="text-lg font-semibold">{{ tr('rules') }}</h2>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -145,6 +146,39 @@ func TestAdminFrontendContract(t *testing.T) {
 	request("fingerprint_block", "POST", "fingerprints/"+id+"/block", `{"reason":"review exact refusal","expected_version":2}`, 200)
 	request("fingerprint_dismiss", "POST", "fingerprints/"+id+"/dismiss", `{"reason":"review false positive","expected_version":3}`, 200)
 	request("fingerprint_missing", "POST", "fingerprints/missing/block", `{"reason":"review missing","expected_version":1}`, 404)
+	// Dedicated analysis and approvals share real transport contracts with the frontend.
+	r.Analyzer = NewAnalyzer(r.Store, []byte(phase2Secret), nil)
+	sourceID := analyzerSource(t, r.Store, phase2Sample)
+	r.Analyzer.testTransport = analyzerRoundTrip(func(req *http.Request) (*http.Response, error) {
+		return analyzerEnvelope(proposalJSON(t, analyzerProposal(sourceID))), nil
+	})
+	request("analyzer", "GET", "analyzer", "", 200)
+	configBody, _ := json.Marshal(map[string]any{"enabled": true, "base_url": "https://analysis.example.com/v1", "model": "analyst", "api_key": phase2Key, "expected_version": 1, "reason": "configure isolated analyzer"})
+	request("analyzer_save", "PUT", "analyzer", string(configBody), 200)
+	request("analyzer_test", "POST", "analyzer/test", `{}`, 200)
+	request("analyzer_run", "POST", "analyzer/run", `{"platform":"antigravity"}`, 200)
+	request("analyzer_jobs", "GET", "analyzer/jobs?limit=20&offset=0", "", 200)
+	candidatePage := request("candidates", "GET", "candidates?platform=antigravity&status=pending", "", 200)
+	candidateItems := contractValue[[]any](t, candidatePage["items"])
+	if len(candidateItems) != 1 {
+		t.Fatal(candidatePage)
+	}
+	candidateID := contractValue[string](t, contractValue[map[string]any](t, candidateItems[0])["candidate_id"])
+	request("candidate_approve", "POST", "candidates/"+candidateID+"/approve", `{"reason":"approve narrow candidate","expected_version":1,"mode":"observe"}`, 200)
+	request("candidate_conflict", "POST", "candidates/"+candidateID+"/approve", `{"reason":"review stale candidate","expected_version":1}`, 409)
+	candidateRows, candidateErr := r.Store.RuleCandidates(ctx, "", "", 50, 0)
+	if candidateErr != nil {
+		t.Fatal(candidateErr)
+	}
+	rejectCandidate := candidateRows[0]
+	rejectCandidate.ID = newID()
+	rejectCandidate.Status = "pending"
+	rejectCandidate.Version = 1
+	if _, err := r.Store.insertCandidate(ctx, rejectCandidate); err != nil {
+		t.Fatal(err)
+	}
+	request("candidate_reject", "POST", "candidates/"+rejectCandidate.ID+"/reject", `{"reason":"reject duplicate candidate","expected_version":1}`, 200)
+	request("candidate_missing", "POST", "candidates/missing/reject", `{"reason":"review missing candidate","expected_version":1}`, 404)
 	request("missing_event", "GET", "events/missing", "", 404)
 	event.EvidenceExpiresAt = time.Now().Add(-time.Minute)
 	if err := r.Store.SaveEvent(ctx, event); err != nil {

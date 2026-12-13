@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { AxiosAdapter } from 'axios'
 import { apiClient } from '@/api/client'
 import { guardAPI } from '../api'
+import { analyzerAPI } from '../analyzerApi'
 import { policyAPI } from '../policyApi'
 import type { PolicyDraft } from '../policyTypes'
 import { DECISIONS, STAGES } from '../viewModel'
@@ -18,6 +19,26 @@ function respond(envelope: unknown) {
   apiClient.defaults.adapter = adapter
 }
 describe('Guard frontend against real backend handler responses', () => {
+  it('reads isolated AI analysis and all candidate mutations using real handler contracts', async () => {
+    respond(contract.analyzer)
+    expect(await analyzerAPI.get()).toEqual(contract.analyzer.data)
+    expect(contract.analyzer.data.config).not.toHaveProperty('api_key_ciphertext')
+    respond(contract.analyzer_save)
+    expect(await analyzerAPI.save({...contract.analyzer_save.data,api_key:'',clear_api_key:false,expected_version:1,reason:'review isolated config'})).toEqual(contract.analyzer_save.data)
+    respond(contract.analyzer_test)
+    expect(await analyzerAPI.test({...contract.analyzer_save.data,api_key:'',clear_api_key:false,expected_version:2,reason:''})).toEqual(contract.analyzer_test.data)
+    respond(contract.analyzer_run)
+    expect(await analyzerAPI.run('antigravity')).toEqual(contract.analyzer_run.data)
+    respond(contract.analyzer_jobs)
+    expect(await analyzerAPI.jobs()).toEqual(contract.analyzer_jobs.data)
+    respond(contract.candidates)
+    expect(await analyzerAPI.candidates('antigravity')).toEqual(contract.candidates.data)
+    respond(contract.candidate_approve)
+    expect(await guardAPI.applyGovernanceAction('candidate_observe','candidate',{reason:'approve observation',expected_version:1})).toMatchObject({...contract.candidate_approve.data.candidate,policy_version:contract.candidate_approve.data.policy_version})
+    respond(contract.candidate_reject)
+    expect(await guardAPI.applyGovernanceAction('candidate_reject','candidate',{reason:'reject candidate',expected_version:1})).toMatchObject({...contract.candidate_reject.data.candidate,policy_version:contract.candidate_reject.data.policy_version})
+  })
+
   it('reads all five queries with the backend envelope, exact field names and nullable evidence', async () => {
     respond(contract.overview)
     expect(await guardAPI.getOverview(contract.overview.data.window as Parameters<typeof guardAPI.getOverview>[0]))

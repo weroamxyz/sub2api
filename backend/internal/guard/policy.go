@@ -172,7 +172,7 @@ func compilePlatform(p *PlatformPolicy) (*compiledPolicy, []string) {
 		seen[r.RuleID] = true
 		pattern := r.Pattern
 		if r.MatchType == "keyword_pair" {
-			if r.MaxDistance < 10 || r.MaxDistance > 300 || len(r.ActionKeywords) == 0 || len(r.TargetKeywords) == 0 || len(r.ActionKeywords) > 30 || len(r.TargetKeywords) > 30 {
+			if r.MaxDistance < 1 || r.MaxDistance > 300 || len(r.ActionKeywords) == 0 || len(r.TargetKeywords) == 0 || len(r.ActionKeywords) > 30 || len(r.TargetKeywords) > 30 {
 				errors = append(errors, "invalid keyword pair: "+r.RuleID)
 				continue
 			}

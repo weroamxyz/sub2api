@@ -142,6 +142,7 @@ type sample struct {
 	Request string
 }
 type Runtime struct {
+	Analyzer                   *Analyzer
 	policy                     policyState
 	policyMu                   sync.Mutex
 	Config                     Config
@@ -164,6 +165,7 @@ var defaultRuntime atomic.Pointer[Runtime]
 
 func New(c Config, store *Store, rdb *redis.Client) *Runtime {
 	r := &Runtime{Config: c, Store: store, Redis: rdb, samples: map[string][]sample{}, hits: map[string][]sample{}, evals: map[string]int64{}}
+	r.Analyzer = NewAnalyzer(store, c.Secret, nil)
 	r.Leases = NewLeasePool(c, rdb)
 	r.Leases.Prepare = r.leaseAdmission
 	r.Leases.DynamicMaxAccounts = func(platform string) int { return r.policyThresholds(platform).MaxAccountsPerTenant }

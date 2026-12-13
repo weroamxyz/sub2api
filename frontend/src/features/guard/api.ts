@@ -36,6 +36,14 @@ export async function applyGovernanceAction(
   id: string,
   payload: ActionPayload
 ): Promise<ActionResult> {
+  if (kind === 'candidate_observe' || kind === 'candidate_block' || kind === 'candidate_reject') {
+    const reject = kind === 'candidate_reject'
+    const result = (await apiClient.post<{candidate: {candidate_id: string; status: string; version: number}; policy_version: number}>(
+      `${basePath}/candidates/${encodeURIComponent(id)}/${reject ? 'reject' : 'approve'}`,
+      {...payload, ...(reject ? {} : {mode: kind === 'candidate_block' ? 'block' : 'observe'})}
+    )).data
+    return {...result.candidate, policy_version: result.policy_version}
+  }
   if (kind === 'fingerprint_block' || kind === 'fingerprint_dismiss') {
     const verb = kind === 'fingerprint_block' ? 'block' : 'dismiss'
     return (await apiClient.post<ActionResult>(`${basePath}/fingerprints/${encodeURIComponent(id)}/${verb}`, payload)).data

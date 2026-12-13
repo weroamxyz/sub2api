@@ -101,6 +101,8 @@ func ProvideGuardHTTPUpstream(cfg *config.Config, db *sql.DB, rdb *redis.Client,
 	}
 
 	rt.ResolvePlatform = service.GuardPlatformResolver(groups, routes)
+	rt.Analyzer = guard.NewAnalyzer(rt.Store, []byte(cfg.JWT.Secret), []string{cfg.Server.FrontendURL})
+	rt.Analyzer.Start()
 	guard.SetDefault(rt)
 	// Lifecycle matches the server process. Retention never touches usage logs.
 	go func() {

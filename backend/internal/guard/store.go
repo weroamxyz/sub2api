@@ -23,13 +23,17 @@ type Store struct {
 	fingerprintGeneration uint64
 	fingerprintCache      fingerprintSnapshot
 	policy                *Policy
+	analyzerConfig        *AnalyzerConfig
+	analysisJobs          map[string]AnalysisJob
+	ruleCandidates        map[string]RuleCandidate
+	analyzerRunMu         sync.Mutex
 	mu                    sync.RWMutex
 	events                map[string]Event
 	controls              map[string]Control
 }
 
 func NewStore(db *sql.DB) *Store {
-	return &Store{DB: db, events: map[string]Event{}, controls: map[string]Control{}, fingerprints: map[string]RefusalFingerprint{}}
+	return &Store{DB: db, analysisJobs: map[string]AnalysisJob{}, ruleCandidates: map[string]RuleCandidate{}, events: map[string]Event{}, controls: map[string]Control{}, fingerprints: map[string]RefusalFingerprint{}}
 }
 func (s *Store) SaveEvent(ctx context.Context, e Event) error {
 	if s.DB == nil {

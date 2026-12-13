@@ -4,9 +4,11 @@ import Select from '@/components/common/Select.vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en/admin/guard'
+import AnalyzerPanel from '../components/AnalyzerPanel.vue'
 import Panel from '../components/PolicyCenterPanel.vue'
 import { applyPreset, importPolicyPack, cloneDraft, canSaveShutdown, validLeaseDurations, validActiveLeases, parseTrustedKeyIDs } from '../policyModel'
 import type { PolicyDocument, PlatformPolicy, PolicyRule, PolicyValidationResult } from '../policyTypes'
+vi.mock('../analyzerApi', () => ({analyzerAPI: {get: vi.fn().mockRejectedValue(new Error('unconfigured')), candidates: vi.fn(), jobs: vi.fn()}}))
 const api = vi.hoisted(() => ({
   getPolicy: vi.fn(),
   validate: vi.fn(),
@@ -730,4 +732,19 @@ it('keeps document validation outside the platform panel and scrolls smoothly wi
   await w.get('[data-test="review-save"]').trigger('click')
   expect(scroll).toHaveBeenCalledWith({behavior: 'smooth', block: 'start'})
   expect(document.activeElement).toBe(section.element)
+})
+
+it('preserves an unsaved draft after candidate approval and reloads a clean draft', async () => {
+  const w = await render()
+  await w.findComponent(AnalyzerPanel).vm.$emit('approved')
+  await flushPromises()
+  expect(api.getPolicy).toHaveBeenCalledTimes(2)
+  // Change a threshold through the existing editor rather than discarding the draft.
+  const input = w.find('input[type="number"]')
+  await input.setValue('900')
+  api.getPolicy.mockClear()
+  await w.findComponent(AnalyzerPanel).vm.$emit('approved')
+  await flushPromises()
+  expect(api.getPolicy).not.toHaveBeenCalled()
+  expect(w.text()).toContain('Your unsaved policy draft was preserved')
 })
