@@ -242,7 +242,8 @@ func TestGuardPoolCandidatesHonorsSimpleModeGroupIsolation(t *testing.T) {
 			cfg := &config.Config{RunMode: config.RunModeSimple}
 			cfg.SimpleMode.GroupIsolation = !shared
 			repo := &guardAdmissionAccounts{}
-			upstream := ProvideGuardHTTPUpstream(cfg, nil, nil, repo, nil, nil, nil).(*guardUpstream)
+			upstream, ok := ProvideGuardHTTPUpstream(cfg, nil, nil, repo, nil, nil, nil).(*guardUpstream)
+			require.True(t, ok)
 			t.Cleanup(func() { guard.SetDefault(nil) })
 			_, err := upstream.guard.PoolCandidates(context.Background(), "antigravity", nil, "gemini-test")
 			require.NoError(t, err)
@@ -264,7 +265,8 @@ func TestGuardUpstreamLoadedPoolAndMissingOwnedMetadata(t *testing.T) {
 		{ID: 2, Platform: "antigravity", Status: service.StatusActive, Schedulable: true, Concurrency: 2, Type: service.AccountTypeAPIKey},
 		{ID: 3, Platform: "antigravity", Status: service.StatusActive, Schedulable: true, Concurrency: 2, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"model_mapping": map[string]any{"other-model": "other-model"}}},
 	}}
-	upstream := ProvideGuardHTTPUpstream(&config.Config{RunMode: config.RunModeSimple}, nil, nil, repo, nil, nil, nil).(*guardUpstream)
+	upstream, ok := ProvideGuardHTTPUpstream(&config.Config{RunMode: config.RunModeSimple}, nil, nil, repo, nil, nil, nil).(*guardUpstream)
+	require.True(t, ok)
 	r := upstream.guard
 	r.Config.Enabled = true
 	t.Cleanup(func() { guard.SetDefault(nil) })

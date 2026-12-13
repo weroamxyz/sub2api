@@ -223,7 +223,9 @@ func TestGuardOpenAILoadStickyUsesFreshCapacity(t *testing.T) {
 	defer func() { require.NoError(t, runtime.Leases.Release(ctx, held)) }()
 	svc := newCompositePoolTestService([]Account{stale}, &compositePoolTestCache{})
 	svc.cfg.Gateway.Scheduling.LoadBatchEnabled = true
-	svc.accountRepo = &guardFreshStickyAccountRepo{compositePoolTestRepo: svc.accountRepo.(*compositePoolTestRepo), fresh: &fresh}
+	accountRepo, ok := svc.accountRepo.(*compositePoolTestRepo)
+	require.True(t, ok)
+	svc.accountRepo = &guardFreshStickyAccountRepo{compositePoolTestRepo: accountRepo, fresh: &fresh}
 	require.NoError(t, svc.BindStickySession(ctx, &groupID, "sticky", fresh.ID))
 	selection, err := svc.SelectAccountWithLoadAwareness(ctx, &groupID, "sticky", "gpt-5.5", nil)
 	require.NoError(t, err)

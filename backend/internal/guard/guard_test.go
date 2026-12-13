@@ -781,10 +781,10 @@ func TestPlanBUnavailablePinnedAccount(t *testing.T) {
 					if bad && reason == "metadata_error" && id == 1 {
 						return false, ErrUnavailable
 					}
-					return !(bad && id == 1 && reason != "model" && reason != "quarantine"), nil
+					return !bad || id != 1 || reason == "model" || reason == "quarantine", nil
 				}
 				r.AccountSchedulableForModel = func(_ context.Context, id int64, model string) (bool, error) {
-					return !(bad && id == 1 && model == "limited"), nil
+					return !bad || id != 1 || model != "limited", nil
 				}
 				r.PoolCandidates = func(context.Context, string, *int64, string) ([]Account, error) { return []Account{a, b}, nil }
 				ctx, s := scopeFor(r, "A", "normal")
@@ -865,7 +865,9 @@ func TestGoogleIngressStripsHeadersOnEarlyReturns(t *testing.T) {
 			if tc.status == 413 {
 				var b map[string]any
 				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &b))
-				assert.Equal(t, float64(413), b["error"].(map[string]any)["code"])
+				errorBody, ok := b["error"].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, float64(413), errorBody["code"])
 			}
 		})
 	}
