@@ -101,7 +101,12 @@ func ProvideGuardHTTPUpstream(cfg *config.Config, db *sql.DB, rdb *redis.Client,
 	}
 
 	rt.ResolvePlatform = service.GuardPlatformResolver(groups, routes)
-	rt.Analyzer = guard.NewAnalyzer(rt.Store, []byte(cfg.JWT.Secret), []string{cfg.Server.FrontendURL})
+	selfURLs := []string{
+		cfg.Server.FrontendURL, cfg.MCP.PublicURL, cfg.Gateway.GrokMedia.SignedContentURL.PublicBaseURL,
+		cfg.LinuxDo.RedirectURL, cfg.WeChat.RedirectURL, cfg.OIDC.RedirectURL,
+		cfg.DingTalk.RedirectURL, cfg.GitHubOAuth.RedirectURL, cfg.GoogleOAuth.RedirectURL,
+	}
+	rt.Analyzer = guard.NewAnalyzer(rt.Store, []byte(cfg.JWT.Secret), append(selfURLs, cfg.WebAuthn.RPOrigins...), cfg.Server.TrustedProxies...)
 	rt.Analyzer.Start()
 	guard.SetDefault(rt)
 	// Lifecycle matches the server process. Retention never touches usage logs.

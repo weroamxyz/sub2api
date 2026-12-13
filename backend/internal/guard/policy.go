@@ -234,8 +234,20 @@ func (s *Store) LoadPolicy(ctx context.Context) (Policy, error) {
 	if err != nil {
 		return Policy{}, err
 	}
+	p, err := decodePolicyPayload(b)
+	if err != nil {
+		return p, err
+	}
+	p.Version = v
+	p.UpdatedAt = at
+	p.UpdatedBy = by
+	return normalizePolicy(p), nil
+}
+
+// decodePolicyPayload preserves the original single-platform policy contract.
+func decodePolicyPayload(b []byte) (Policy, error) {
 	var p Policy
-	if err = json.Unmarshal(b, &p); err != nil {
+	if err := json.Unmarshal(b, &p); err != nil {
 		return p, err
 	}
 	if len(p.Platforms) == 0 {
@@ -248,9 +260,6 @@ func (s *Store) LoadPolicy(ctx context.Context) (Policy, error) {
 			p.Platforms["anthropic"] = &legacy
 		}
 	}
-	p.Version = v
-	p.UpdatedAt = at
-	p.UpdatedBy = by
 	return normalizePolicy(p), nil
 }
 func (s *Store) SavePolicy(ctx context.Context, p Policy, expected int, reason, actor string) (Policy, error) {

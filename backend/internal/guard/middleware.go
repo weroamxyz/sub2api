@@ -13,6 +13,22 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const AnalyzerIsolationHeader = "X-Sub2API-Guard-Analyzer"
+
+// AnalyzerLoopProtection runs before authentication, auditing and scheduling.
+// It also protects deployments whose public origin is unknown or behind a CDN.
+func AnalyzerLoopProtection() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		for _, value := range c.Request.Header.Values(AnalyzerIsolationHeader) {
+			if value != "" {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "guard_analyzer_loop_forbidden", "message": "Analyzer requests cannot enter this gateway"}})
+				return
+			}
+		}
+		c.Next()
+	}
+}
+
 // Ingress runs after API key authentication. It preserves the exact body bytes.
 // Non-generation endpoints and websocket handshakes have no JSON body to check.
 func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {

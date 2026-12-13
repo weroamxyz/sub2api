@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -41,7 +42,10 @@ func (a *Analyzer) endpoint(raw string) (*url.URL, error) {
 		return nil, fmt.Errorf("%w: external HTTPS port required", ErrAnalyzerInvalid)
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || a.blockedHosts[host] {
+	a.identityMu.RLock()
+	blockedHost := a.blockedHosts[host]
+	a.identityMu.RUnlock()
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || blockedHost {
 		return nil, fmt.Errorf("%w: recursive or local analysis endpoint", ErrAnalyzerInvalid)
 	}
 	if ip, err := netip.ParseAddr(host); err == nil && !analyzerPublicIP(ip) {
@@ -65,9 +69,38 @@ func (a *Analyzer) publicAddresses(ctx context.Context, host string) ([]netip.Ad
 	if err != nil || len(ips) == 0 {
 		return nil, ErrAnalyzerInvalid
 	}
+	a.identityMu.RLock()
+	selfHosts := make([]string, 0, len(a.blockedHosts))
+	for host := range a.blockedHosts {
+		selfHosts = append(selfHosts, host)
+	}
 	for _, ip := range ips {
-		if !analyzerPublicIP(ip) {
+		_, blocked := a.blockedIPs[ip.Unmap()]
+		if !analyzerPublicIP(ip) || blocked {
+			a.identityMu.RUnlock()
 			return nil, ErrAnalyzerInvalid
+		}
+	}
+	a.identityMu.RUnlock()
+	for _, selfHost := range selfHosts {
+		selfIPs, err := a.lookup(ctx, "ip", selfHost)
+		if err != nil {
+			// Split-horizon DNS may hide the public site inside its container.
+			// Host/local IP denial and the protocol circuit breaker still apply.
+			slog.Warn("guard analyzer self hostname resolution unavailable")
+			continue
+		}
+		a.identityMu.Lock()
+		for _, own := range selfIPs {
+			a.blockedIPs[own.Unmap()] = struct{}{}
+		}
+		a.identityMu.Unlock()
+		for _, own := range selfIPs {
+			for _, target := range ips {
+				if own.Unmap() == target.Unmap() {
+					return nil, ErrAnalyzerInvalid
+				}
+			}
 		}
 	}
 	return ips, nil
@@ -101,24 +134,6 @@ func (a *Analyzer) httpClient() *http.Client {
 		// Resolution is checked in full before any connection; dial the validated IP,
 		// retaining the URL hostname for TLS certificate verification and SNI.
 		var dialErr error
-		for selfHost := range a.blockedHosts {
-			selfIPs, lookupErr := a.lookup(ctx, "ip", selfHost)
-			if lookupErr != nil {
-				return nil, ErrUnavailable
-			}
-			for _, own := range selfIPs {
-				for _, target := range ips {
-					if own.Unmap() == target.Unmap() {
-						return nil, ErrAnalyzerInvalid
-					}
-				}
-			}
-		}
-		for _, ip := range ips {
-			if _, blocked := a.blockedIPs[ip.Unmap()]; blocked {
-				return nil, ErrAnalyzerInvalid
-			}
-		}
 		for _, ip := range ips {
 			conn, err := a.dial(ctx, network, net.JoinHostPort(ip.String(), port))
 			if err == nil {
@@ -165,6 +180,7 @@ func (a *Analyzer) call(ctx context.Context, c AnalyzerConfig, samples []analysi
 		return nil, ErrAnalyzerInvalid
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(AnalyzerIsolationHeader, "1")
 	req.Header.Set("Authorization", "Bearer "+key)
 	client := a.httpClient()
 	defer client.CloseIdleConnections()
@@ -173,6 +189,10 @@ func (a *Analyzer) call(ctx context.Context, c AnalyzerConfig, samples []analysi
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusForbidden {
+		// In particular, our ingress loop breaker must never be retried.
+		return nil, ErrAnalyzerInvalid
+	}
 	if resp.StatusCode != 200 {
 		return nil, ErrUnavailable
 	}

@@ -24,6 +24,7 @@ type Store struct {
 	fingerprintCache      fingerprintSnapshot
 	policy                *Policy
 	analyzerConfig        *AnalyzerConfig
+	analyzerSecret        []byte
 	analysisJobs          map[string]AnalysisJob
 	ruleCandidates        map[string]RuleCandidate
 	analyzerRunMu         sync.Mutex

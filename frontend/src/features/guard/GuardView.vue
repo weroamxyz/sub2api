@@ -432,7 +432,7 @@ onBeforeUnmount(() => {
         />
       </section>
       <section v-show="activeTab === 'policy'" id="guard-panel-policy" role="tabpanel" aria-labelledby="guard-tab-policy">
-        <PolicyCenterPanel v-if="policyVisited" :sample="policySample" :sample-platform="policyPlatform" :refresh-token="policyRefresh" @policy="policyChanged" />
+        <PolicyCenterPanel v-if="policyVisited" :active="activeTab === 'policy'" :sample="policySample" :sample-platform="policyPlatform" :refresh-token="policyRefresh" @policy="policyChanged" />
       </section>
     </div>
     <TriggerDetailDrawer

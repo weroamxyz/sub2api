@@ -62,6 +62,21 @@ func specificAnalyzerText(s string) bool {
 				break
 			}
 		}
+		if minimum == 2 {
+			// Chinese words are often written without separators. Remove every
+			// generic term before assessing whether any specific intent remains.
+			for generic := range genericAnalyzerWords {
+				if strings.ContainsFunc(generic, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+					w = strings.ReplaceAll(w, generic, " ")
+				}
+			}
+			for _, remaining := range strings.Fields(w) {
+				if !genericAnalyzerWords[remaining] && utf8.RuneCountInString(remaining) >= minimum {
+					return true
+				}
+			}
+			continue
+		}
 		if !genericAnalyzerWords[w] && utf8.RuneCountInString(w) >= minimum {
 			return true
 		}
@@ -73,10 +88,10 @@ func checkAIRegex(pattern string) bool {
 	if err != nil {
 		return false
 	}
-	nodes := 0
+	nodes, repeats, repeatProduct := 0, 0, 1
 	literal := strings.Builder{}
-	var walk func(*syntax.Regexp) bool
-	walk = func(n *syntax.Regexp) bool {
+	var walk func(*syntax.Regexp, bool) bool
+	walk = func(n *syntax.Regexp, insideRepeat bool) bool {
 		nodes++
 		if nodes > 256 {
 			return false
@@ -85,9 +100,11 @@ func checkAIRegex(pattern string) bool {
 		case syntax.OpStar, syntax.OpPlus, syntax.OpAnyChar, syntax.OpAnyCharNotNL:
 			return false
 		case syntax.OpRepeat:
-			if n.Max < 0 || n.Max > 120 {
+			repeats++
+			if insideRepeat || n.Max < 0 || n.Max > 120 || repeats > 8 || repeatProduct > 120/max(1, n.Max) {
 				return false
 			}
+			repeatProduct *= max(1, n.Max)
 		case syntax.OpCharClass:
 			width := int64(0)
 			for i := 0; i+1 < len(n.Rune); i += 2 {
@@ -105,13 +122,13 @@ func checkAIRegex(pattern string) bool {
 			}
 		}
 		for _, sub := range n.Sub {
-			if !walk(sub) {
+			if !walk(sub, insideRepeat || n.Op == syntax.OpRepeat) {
 				return false
 			}
 		}
 		return true
 	}
-	return walk(ast) && specificAnalyzerText(literal.String()) && analyzerRegexSpecific(ast)
+	return walk(ast, false) && specificAnalyzerText(literal.String()) && analyzerRegexSpecific(ast)
 }
 
 // Every alternative must require a specific literal; an optional malicious word
@@ -169,7 +186,6 @@ func validateAIRule(rule PolicyRule, platform string, sources, history []string)
 			return invalid("invalid keyword pair")
 		}
 		for _, side := range [][]string{rule.ActionKeywords, rule.TargetKeywords} {
-			specific := false
 			for _, word := range side {
 				word = strings.TrimSpace(word)
 				cjk := false
@@ -181,10 +197,9 @@ func validateAIRule(rule PolicyRule, platform string, sources, history []string)
 				if len(word) > 120 || (!cjk && utf8.RuneCountInString(word) < 3) || (cjk && utf8.RuneCountInString(word) < 2) {
 					return invalid("keyword too short or long")
 				}
-				specific = specific || specificAnalyzerText(word)
-			}
-			if !specific {
-				return invalid("generic programming keyword side")
+				if !specificAnalyzerText(word) {
+					return invalid("generic programming keyword")
+				}
 			}
 		}
 	default:

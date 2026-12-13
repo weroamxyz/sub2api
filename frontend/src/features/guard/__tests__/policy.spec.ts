@@ -748,3 +748,15 @@ it('preserves an unsaved draft after candidate approval and reloads a clean draf
   expect(api.getPolicy).not.toHaveBeenCalled()
   expect(w.text()).toContain('Your unsaved policy draft was preserved')
 })
+
+it.each(['save', 'reload'] as const)('clears the candidate approval notice after successful %s', async action => {
+ const w = await render()
+ await w.findComponent(AnalyzerPanel).vm.$emit('approved');await flushPromises()
+ expect(w.text()).toContain('The approved rule is live')
+ await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('review latest policy')
+ await w.get('[data-test="validate"]').trigger('click');await flushPromises()
+ if (action === 'reload') api.save.mockRejectedValueOnce({status:409})
+ await w.get('[data-test="save"]').trigger('click');await flushPromises()
+ if (action === 'reload') await click(w, 'Reload policy (discard draft)')
+ expect(w.text()).not.toContain('The approved rule is live')
+})

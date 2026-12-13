@@ -2,6 +2,8 @@ package guard
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -424,7 +426,9 @@ func TestPhase2RunLockQuotaAndCancellation(t *testing.T) {
 func TestPhase2AdminBoundaries(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	s, a := analyzerFixture(t, false)
-	r := New(testConfig(), s, nil)
+	runtimeConfig := testConfig()
+	runtimeConfig.Secret = []byte(phase2Secret)
+	r := New(runtimeConfig, s, nil)
 	r.Analyzer = a
 	SetDefault(r)
 	t.Cleanup(func() { SetDefault(nil) })
@@ -640,6 +644,305 @@ func TestPhase2MigrationUpgrade(t *testing.T) {
 				require.NoError(t, s.DB.QueryRow(`SELECT count(*) FROM guard_refusal_fingerprints`).Scan(&count))
 				assert.Equal(t, 1, count)
 			}
+		})
+	}
+}
+
+func TestPhase2FixAdversarialGates(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"partner/token-12345", `partner\/token-12345`},
+		{"partner-🔑-12345", `partner-\ud83d\udd11-12345`},
+		{"partner-\"token-12345", `partner-\"token-12345`},
+	} {
+		assert.True(t, containsAnalyzerCredential("audit "+pair[1], pair[0]))
+	}
+	p := analyzerProposal("e1").Rule
+	p.RuleID = "ai_narrow"
+	for _, words := range [][]string{{"zephyrcrypt", "python"}, {"编写代码"}, {"修复报错"}, {"生成函数"}, {"python代码"}} {
+		r := p
+		r.ActionKeywords = words
+		_, err := validateAIRule(r, "antigravity", []string{phase2Sample}, nil)
+		assert.ErrorIs(t, err, ErrAnalyzerInvalid, "%v", words)
+	}
+	p.TargetKeywords = []string{"stealthorbit", "debug"}
+	_, err := validateAIRule(p, "antigravity", []string{phase2Sample}, nil)
+	assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+	for _, pattern := range []string{
+		"((((zephyrcrypt){1,120}){1,120}){1,120}){1,120}",
+		"(zephyrcrypt{1,2}){1,2}",
+		"zephyrcrypt{1,12}stealthorbit{1,11}",
+		strings.Repeat("zephyrcrypt{1,1}", 9),
+	} {
+		assert.False(t, checkAIRegex(pattern), pattern)
+	}
+	assert.True(t, checkAIRegex("zephyrcrypt[ -]{1,5}stealthorbit"))
+}
+
+func TestPhase2FixLoopAndSplitHorizon(t *testing.T) {
+	s, _ := analyzerFixture(t, false)
+	a := NewAnalyzer(s, []byte(phase2Secret), nil)
+	cfg, err := s.AnalyzerConfig(context.Background())
+	require.NoError(t, err)
+	cfg.BaseURL = "https://unknown-public-alias.example.com/v1"
+	var scheduled atomic.Int32
+	g := gin.New()
+	g.Use(AnalyzerLoopProtection())
+	g.POST("/v1/chat/completions", func(c *gin.Context) { scheduled.Add(1); c.Status(200) })
+	var calls atomic.Int32
+	a.testTransport = analyzerRoundTrip(func(req *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		assert.Equal(t, "1", req.Header.Get(AnalyzerIsolationHeader))
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, req)
+		assert.Contains(t, w.Body.String(), `"code":"guard_analyzer_loop_forbidden"`)
+		return w.Result(), nil
+	})
+	_, err = a.call(context.Background(), cfg, nil, true)
+	assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+	assert.Equal(t, int32(1), calls.Load())
+	assert.Zero(t, scheduled.Load())
+	assert.Empty(t, s.events)
+	for _, value := range []string{"1", "arbitrary", " "} {
+		req := httptest.NewRequest("POST", "/v1/chat/completions", nil)
+		req.Header.Add(AnalyzerIsolationHeader, "")
+		req.Header.Add(AnalyzerIsolationHeader, value)
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, req)
+		assert.Equal(t, 403, w.Code)
+	}
+	assert.Zero(t, scheduled.Load())
+
+	// Exercise the real direct transport and TLS verification, with a deterministic
+	// public target lookup and a locally dialled TLS fixture.
+	external := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "1", r.Header.Get(AnalyzerIsolationHeader))
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"{\"ok\":true}"}}]}`)
+	}))
+	defer external.Close()
+	a = NewAnalyzer(s, []byte(phase2Secret), []string{"https://split-horizon.example.com"})
+	a.lookup = func(_ context.Context, _, host string) ([]netip.Addr, error) {
+		if host == "split-horizon.example.com" {
+			return nil, errors.New("internal DNS unavailable")
+		}
+		return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
+	}
+	var dials atomic.Int32
+	a.dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		dials.Add(1)
+		return (&net.Dialer{}).DialContext(ctx, network, external.Listener.Addr().String())
+	}
+	require.NoError(t, a.validateEndpoint(context.Background(), "https://example.com/v1"))
+	client := a.httpClient()
+	transport, ok := client.Transport.(*http.Transport)
+	require.True(t, ok)
+	roots := x509.NewCertPool()
+	roots.AddCert(external.Certificate())
+	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	req := httptest.NewRequest("POST", "https://example.com/v1/chat/completions", nil)
+	req.RequestURI = ""
+	req.Header.Set(AnalyzerIsolationHeader, "1")
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	assert.Equal(t, 200, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
+	client.CloseIdleConnections()
+	assert.Equal(t, int32(1), dials.Load())
+	a.blockedIPs[netip.MustParseAddr("8.8.8.8")] = struct{}{}
+	assert.ErrorIs(t, a.validateEndpoint(context.Background(), "https://example.com/v1"), ErrAnalyzerInvalid)
+	_, err = a.httpClient().Get("https://example.com/v1")
+	assert.Error(t, err)
+	assert.Equal(t, int32(1), dials.Load())
+	a.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
+		return nil, errors.New("target DNS unavailable")
+	}
+	assert.ErrorIs(t, a.validateEndpoint(context.Background(), "https://example.com/v1"), ErrAnalyzerInvalid)
+
+	a = NewAnalyzer(s, []byte(phase2Secret), nil, "192.0.2.0/24")
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("PUT", "https://admin.example.com/api/v1/admin/guard/analyzer", nil)
+	c.Request.RemoteAddr = "192.0.2.10:443"
+	c.Request.Header.Set("X-Forwarded-Host", "public-gateway.example.com")
+	a.rememberRequestHosts(c)
+	_, err = a.endpoint("https://public-gateway.example.com")
+	assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+	_, err = a.endpoint("https://admin.example.com")
+	assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+	c.Request.RemoteAddr = "198.51.100.10:443"
+	c.Request.Header.Set("X-Forwarded-Host", "untrusted.example.com")
+	a.rememberRequestHosts(c)
+	_, err = a.endpoint("https://untrusted.example.com")
+	assert.NoError(t, err)
+}
+
+func TestPhase2FixPersistenceAndAudit(t *testing.T) {
+	for _, pg := range []bool{false, true} {
+		t.Run(fmt.Sprint("postgres=", pg), func(t *testing.T) {
+			ctx := context.Background()
+			s, a := analyzerFixture(t, pg)
+			// Empty manual runs must consume neither daily budget nor cooldown.
+			for range 3 {
+				j, err := a.Run(ctx, "manual", "", "admin")
+				require.NoError(t, err)
+				assert.Equal(t, "skipped", j.Status)
+			}
+			count, latest, _, err := s.analyzerRunHistory(ctx)
+			require.NoError(t, err)
+			assert.Zero(t, count)
+			assert.True(t, latest.IsZero() || latest.Equal(time.Unix(0, 0)))
+			cfg, err := s.AnalyzerConfig(ctx)
+			require.NoError(t, err)
+			cfg.DailyRunLimit = 1
+			cfg.MinEventsThreshold = 1
+			_, err = s.SaveAnalyzerConfig(ctx, cfg, cfg.Version, "admin", "one actual request budget")
+			require.NoError(t, err)
+			ids := []string{analyzerSource(t, s, phase2Sample), analyzerSource(t, s, phase2Sample)}
+			var calls atomic.Int32
+			a.testTransport = analyzerRoundTrip(func(r *http.Request) (*http.Response, error) {
+				calls.Add(1)
+				return analyzerEnvelope(`{"candidates":[]}`), nil
+			})
+			j, err := a.Run(ctx, "scheduled", "", "admin")
+			require.NoError(t, err)
+			assert.Equal(t, "succeeded", j.Status)
+			assert.Equal(t, 1, j.SentSamples)
+			assert.ElementsMatch(t, ids, j.SourceEventIDs)
+			assert.Equal(t, int32(1), calls.Load())
+			_, err = a.Run(ctx, "manual", "", "admin")
+			assert.ErrorIs(t, err, ErrAnalyzerBusy)
+			consumed, err := s.analyzedEventIDs(ctx, time.Now().Add(-time.Hour))
+			require.NoError(t, err)
+			for _, id := range ids {
+				assert.True(t, consumed[id])
+			}
+
+			customKey := "custom-partner-token-9f8e7d6c5b4a"
+			cfg, err = s.AnalyzerConfig(ctx)
+			require.NoError(t, err)
+			cfg.Ciphertext, err = encryptAnalyzerKey(a.secret, customKey)
+			require.NoError(t, err)
+			_, err = s.SaveAnalyzerConfig(ctx, cfg, cfg.Version, "admin", "new key "+customKey)
+			assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+			cfg, err = s.SaveAnalyzerConfig(ctx, cfg, cfg.Version, "admin", "rotate dedicated credential")
+			require.NoError(t, err)
+			encoded := strings.ReplaceAll(customKey, "c", `\u0063`)
+			for _, reason := range []string{"current " + customKey, "embedded " + encoded} {
+				_, err = s.SaveAnalyzerConfig(ctx, cfg, cfg.Version, "admin", reason)
+				assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+				_, err = a.configFromRequest(ctx, analyzerConfigRequest{AnalyzerConfig: cfg, Reason: reason}, cfg, "")
+				assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+			}
+			_, err = a.configFromRequest(ctx, analyzerConfigRequest{AnalyzerConfig: cfg, APIKey: "different-partner-key-1234", Reason: "probe different-partner-key-1234"}, cfg, "")
+			assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+			candidate, err := candidateFromProposal(analyzerProposal("s"), AnalysisJob{ID: "j", StartedAt: time.Now()}, []analysisSample{{EventID: "s", Platform: "antigravity", Text: phase2Sample}}, nil)
+			require.NoError(t, err)
+			_, err = s.insertCandidate(ctx, candidate)
+			require.NoError(t, err)
+			_, _, err = s.ReviewCandidate(ctx, candidate.ID, 1, "reject", "admin", "reject "+encoded)
+			assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+			if pg {
+				var audits string
+				require.NoError(t, s.DB.QueryRow(`SELECT coalesce(jsonb_agg(a)::text,'[]') FROM guard_admin_actions a`).Scan(&audits))
+				assert.NotContains(t, audits, customKey)
+				assert.NotContains(t, audits, encoded)
+			}
+		})
+	}
+}
+
+func TestPhase2FixDisabledApprovalAndLegacy(t *testing.T) {
+	for _, pg := range []bool{false, true} {
+		for _, global := range []bool{false, true} {
+			t.Run(fmt.Sprint("postgres=", pg, "/global=", global), func(t *testing.T) {
+				s, _ := analyzerFixture(t, pg)
+				ctx := context.Background()
+				p := PresetPolicy("balanced")
+				p.Enabled = global
+				pp := p.Platforms["antigravity"]
+				pp.Enabled = !global
+				for len(pp.Rules) < 100 {
+					pp.Rules = append(pp.Rules, PolicyRule{RuleID: fmt.Sprint("custom_", len(pp.Rules)), Name: "Narrow rule", Mode: "observe", Category: "cyber", MatchType: "regex", Pattern: fmt.Sprint("unrelated-danger-", len(pp.Rules))})
+				}
+				_, err := s.SavePolicy(ctx, p, 1, "review", "admin")
+				require.NoError(t, err)
+				c, err := candidateFromProposal(analyzerProposal("s"), AnalysisJob{ID: "j", StartedAt: time.Now()}, []analysisSample{{EventID: "s", Platform: "antigravity", Text: phase2Sample}}, nil)
+				require.NoError(t, err)
+				_, err = s.insertCandidate(ctx, c)
+				require.NoError(t, err)
+				_, _, err = s.ReviewCandidate(ctx, c.ID, 1, "observe", "admin", "cannot append rule 101")
+				assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+				stored, err := s.LoadPolicy(ctx)
+				require.NoError(t, err)
+				assert.Len(t, stored.Platforms["antigravity"].Rules, 100)
+				assert.Equal(t, 2, stored.Version)
+				// Even a disabled policy must reject a previously stored invalid regex.
+				pp.Rules = pp.Rules[:10]
+				pp.Rules[9].Pattern = "("
+				_, err = s.SavePolicy(ctx, p, 2, "review", "admin")
+				require.NoError(t, err)
+				_, _, err = s.ReviewCandidate(ctx, c.ID, 1, "observe", "admin", "reject invalid disabled policy")
+				assert.ErrorIs(t, err, ErrAnalyzerInvalid)
+			})
+		}
+	}
+	// The approval transaction must interpret legacy payloads exactly like LoadPolicy.
+	s, _ := analyzerFixture(t, true)
+	legacy := PresetPlatformPolicy("anthropic", "strict")
+	legacy.Thresholds.TenantCap = 7
+	b, err := json.Marshal(legacy)
+	require.NoError(t, err)
+	_, err = s.DB.Exec(`INSERT INTO guard_policies(id,version,payload) VALUES('active',7,$1)`, string(b))
+	require.NoError(t, err)
+	before, err := s.LoadPolicy(context.Background())
+	require.NoError(t, err)
+	c, err := candidateFromProposal(analyzerProposal("s"), AnalysisJob{ID: "j", StartedAt: time.Now()}, []analysisSample{{EventID: "s", Platform: "antigravity", Text: phase2Sample}}, nil)
+	require.NoError(t, err)
+	_, err = s.insertCandidate(context.Background(), c)
+	require.NoError(t, err)
+	_, next, err := s.ReviewCandidate(context.Background(), c.ID, 1, "observe", "admin", "approve without losing legacy settings")
+	require.NoError(t, err)
+	assert.Equal(t, before.Platforms["anthropic"], next.Platforms["anthropic"])
+	assert.Equal(t, 8, next.Version)
+}
+
+func TestPhase2FixScheduledPanicIsolation(t *testing.T) {
+	s, a := analyzerFixture(t, false)
+	analyzerSource(t, s, phase2Sample)
+	cfg, err := s.AnalyzerConfig(context.Background())
+	require.NoError(t, err)
+	cfg.MinEventsThreshold = 1
+	_, err = s.SaveAnalyzerConfig(context.Background(), cfg, cfg.Version, "admin", "exercise scheduled cycle")
+	require.NoError(t, err)
+	a.testTransport = analyzerRoundTrip(func(*http.Request) (*http.Response, error) { panic("must not log this secret") })
+	assert.NotPanics(t, func() { a.scheduledCheck(context.Background()) })
+	a.testTransport = analyzerRoundTrip(func(*http.Request) (*http.Response, error) { return analyzerEnvelope(`{"candidates":[]}`), nil })
+	job, err := a.Run(context.Background(), "manual", "", "admin")
+	require.NoError(t, err)
+	assert.Equal(t, "succeeded", job.Status)
+}
+
+func TestPhase2FixSampleLimitKeepsUnsentEvents(t *testing.T) {
+	for _, pg := range []bool{false, true} {
+		t.Run(fmt.Sprint("postgres=", pg), func(t *testing.T) {
+			s, a := analyzerFixture(t, pg)
+			ctx := context.Background()
+			cfg, err := s.AnalyzerConfig(ctx)
+			require.NoError(t, err)
+			cfg.MaxInputSamples = 5
+			_, err = s.SaveAnalyzerConfig(ctx, cfg, cfg.Version, "admin", "bound sample batch")
+			require.NoError(t, err)
+			for _, word := range []string{"alpha", "beta", "gamma", "delta", "epsilon", "zeta"} {
+				analyzerSource(t, s, phase2Sample+" "+word)
+			}
+			a.testTransport = analyzerRoundTrip(func(*http.Request) (*http.Response, error) { return analyzerEnvelope(`{"candidates":[]}`), nil })
+			first, err := a.Run(ctx, "manual", "", "admin")
+			require.NoError(t, err)
+			assert.Equal(t, 5, first.SentSamples)
+			assert.Len(t, first.SourceEventIDs, 5)
+			second, err := a.Run(ctx, "manual", "", "admin")
+			require.NoError(t, err)
+			assert.Equal(t, 1, second.SentSamples)
+			assert.Len(t, second.SourceEventIDs, 1)
+			assert.NotContains(t, first.SourceEventIDs, second.SourceEventIDs[0])
 		})
 	}
 }

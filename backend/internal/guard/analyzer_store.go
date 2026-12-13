@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -42,6 +44,11 @@ func (s *Store) AnalyzerConfig(ctx context.Context) (AnalyzerConfig, error) {
 	return c, err
 }
 func (s *Store) SaveAnalyzerConfig(ctx context.Context, c AnalyzerConfig, expected int, actor, reason string) (AnalyzerConfig, error) {
+	var err error
+	reason, err = s.analyzerAuditReason(ctx, reason, c.Ciphertext)
+	if err != nil {
+		return c, err
+	}
 	c.Version = expected + 1
 	c.UpdatedAt = time.Now().UTC()
 	c.UpdatedBy = actor
@@ -86,6 +93,71 @@ func (s *Store) SaveAnalyzerConfig(ctx context.Context, c AnalyzerConfig, expect
 func analyzerAudit(ctx context.Context, q analyzerQuery, actor, action, id, reason string, prev, next int) error {
 	_, err := q.ExecContext(ctx, `INSERT INTO guard_admin_actions(id,actor,action,target_id,reason,previous_version,next_version) VALUES($1,$2,$3,$4,$5,$6,$7)`, newID(), actor, action, id, Redact(reason), prev, next)
 	return err
+}
+
+// Reject credentials before any audit or candidate review text is persisted.
+// Decode JSON escapes too, including literal escaped JSON embedded in a reason.
+func containsAnalyzerCredential(text, key string) bool {
+	if len(key) < 8 {
+		return false
+	}
+	for range 3 {
+		if strings.Contains(text, key) {
+			return true
+		}
+		var decoded strings.Builder
+		for len(text) > 0 {
+			if text[0] == '\\' && len(text) >= 2 {
+				// Decode JSON (not Go) escaping, including \/ and UTF-16 pairs.
+				lengths := []int{2}
+				if text[1] == 'u' {
+					lengths = []int{12, 6}
+				}
+				consumed := false
+				for _, n := range lengths {
+					if len(text) < n {
+						continue
+					}
+					var value string
+					if json.Unmarshal([]byte("\""+text[:n]+"\""), &value) == nil {
+						_, _ = decoded.WriteString(value)
+						text = text[n:]
+						consumed = true
+						break
+					}
+				}
+				if consumed {
+					continue
+				}
+			}
+			_ = decoded.WriteByte(text[0])
+			text = text[1:]
+		}
+		text = decoded.String()
+	}
+	return strings.Contains(text, key)
+}
+func (s *Store) analyzerAuditReason(ctx context.Context, reason string, ciphertexts ...string) (string, error) {
+	current, err := s.AnalyzerConfig(ctx)
+	if err != nil {
+		return "", err
+	}
+	s.mu.RLock()
+	secret := slices.Clone(s.analyzerSecret)
+	s.mu.RUnlock()
+	for _, ciphertext := range append(ciphertexts, current.Ciphertext) {
+		if ciphertext == "" {
+			continue
+		}
+		key, err := decryptAnalyzerKey(secret, ciphertext)
+		if err != nil {
+			return "", ErrUnavailable
+		}
+		if containsAnalyzerCredential(reason, key) {
+			return "", ErrAnalyzerInvalid
+		}
+	}
+	return Redact(reason), nil
 }
 func (s *Store) AnalysisJobs(ctx context.Context, limit, offset int) ([]AnalysisJob, error) {
 	out := []AnalysisJob{}
@@ -226,6 +298,9 @@ func (s *Store) analyzerRunHistory(ctx context.Context) (int, time.Time, time.Ti
 		defer s.mu.RUnlock()
 		day := time.Now().UTC().Truncate(24 * time.Hour)
 		for _, j := range s.analysisJobs {
+			if j.Status == "skipped" {
+				continue
+			}
 			if !j.StartedAt.Before(day) {
 				count++
 			}
@@ -238,7 +313,7 @@ func (s *Store) analyzerRunHistory(ctx context.Context) (int, time.Time, time.Ti
 		}
 		return count, latest, success, nil
 	}
-	err := s.DB.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE started_at>=date_trunc('day',NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),coalesce(max(started_at),'epoch'),coalesce(max(window_end) FILTER(WHERE status='succeeded'),'epoch') FROM guard_analysis_jobs`).Scan(&count, &latest, &success)
+	err := s.DB.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE started_at>=date_trunc('day',NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),coalesce(max(started_at),'epoch'),coalesce(max(window_end) FILTER(WHERE status='succeeded'),'epoch') FROM guard_analysis_jobs WHERE status <> 'skipped'`).Scan(&count, &latest, &success)
 	return count, latest, success, err
 }
 func (s *Store) analyzerEvents(ctx context.Context, start, end time.Time, platform string) ([]Event, error) {
@@ -284,6 +359,11 @@ func cloneAnalyzerValue[T any](v T) T {
 func (s *Store) ReviewCandidate(ctx context.Context, id string, expected int, mode, actor, reason string) (RuleCandidate, Policy, error) {
 	if mode != "observe" && mode != "block" && mode != "reject" {
 		return RuleCandidate{}, Policy{}, ErrAnalyzerInvalid
+	}
+	var err error
+	reason, err = s.analyzerAuditReason(ctx, reason)
+	if err != nil {
+		return RuleCandidate{}, Policy{}, err
 	}
 	if s.DB == nil {
 		s.mu.Lock()
@@ -342,10 +422,10 @@ func (s *Store) ReviewCandidate(ctx context.Context, id string, expected int, mo
 	if err != nil {
 		return c, p, err
 	}
-	if err = json.Unmarshal(b, &p); err != nil {
+	p, err = decodePolicyPayload(b)
+	if err != nil {
 		return c, p, err
 	}
-	p = normalizePolicy(p)
 	p.Version = version
 	p.UpdatedAt = at
 	p.UpdatedBy = by
@@ -403,6 +483,9 @@ func reviewCandidatePolicy(c *RuleCandidate, p Policy, mode, actor, reason strin
 		rule.Builtin = false
 		pp.Rules = append(pp.Rules, rule)
 		pp.Preset = "custom"
+		if _, errs := compilePlatform(pp); len(errs) > 0 {
+			return p, fmt.Errorf("%w: target platform validation failed", ErrAnalyzerInvalid)
+		}
 		_, validation := validatePolicy(p, nil, c.Platform)
 		if validation["valid"] != true || validation["can_activate_block"] != true {
 			return p, fmt.Errorf("%w: policy validation failed", ErrAnalyzerInvalid)

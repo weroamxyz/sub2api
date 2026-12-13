@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -74,6 +75,12 @@ func analyzerPage(c *gin.Context, defaultLimit, maxLimit int) (int, int, bool) {
 	return limit, offset, true
 }
 func (a *Analyzer) configFromRequest(ctx context.Context, q analyzerConfigRequest, current AnalyzerConfig, requestHost string) (AnalyzerConfig, error) {
+	if _, err := a.store.analyzerAuditReason(ctx, q.Reason); err != nil {
+		return AnalyzerConfig{}, err
+	}
+	if containsAnalyzerCredential(q.Reason, strings.TrimSpace(q.APIKey)) {
+		return AnalyzerConfig{}, ErrAnalyzerInvalid
+	}
 	cfg := q.AnalyzerConfig
 	cfg.Ciphertext = current.Ciphertext
 	cfg.APIKeyMasked = current.APIKeyMasked
@@ -124,6 +131,33 @@ func (a *Analyzer) configFromRequest(ctx context.Context, q analyzerConfigReques
 	}
 	return cfg, nil
 }
+
+// Remember only a directly observed Host or forwarding metadata from a configured
+// trusted proxy. These identities also protect later scheduled analyses.
+func (a *Analyzer) rememberRequestHosts(c *gin.Context) {
+	hosts := []string{c.Request.Host}
+	ip, err := netip.ParseAddr(c.RemoteIP())
+	if err == nil {
+		for _, prefix := range a.trustedProxies {
+			if prefix.Contains(ip) {
+				hosts = append(hosts, strings.Split(c.GetHeader("X-Forwarded-Host"), ",")...)
+				break
+			}
+		}
+	}
+	a.identityMu.Lock()
+	defer a.identityMu.Unlock()
+	for _, host := range hosts {
+		host = strings.TrimSpace(host)
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
+		if host != "" {
+			a.blockedHosts[host] = true
+		}
+	}
+}
 func (h *AdminHandler) Analyzer(c *gin.Context) {
 	rt := Default()
 	cfg, err := rt.Store.AnalyzerConfig(c.Request.Context())
@@ -152,6 +186,7 @@ func (h *AdminHandler) UpdateAnalyzer(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
+	rt.Analyzer.rememberRequestHosts(c)
 	cfg, err := rt.Analyzer.configFromRequest(ctx, q, current, c.Request.Host)
 	if analyzerError(c, err) {
 		return
@@ -177,6 +212,7 @@ func (h *AdminHandler) TestAnalyzer(c *gin.Context) {
 	}
 	validateCtx, validateCancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer validateCancel()
+	rt.Analyzer.rememberRequestHosts(c)
 	cfg, err = rt.Analyzer.configFromRequest(validateCtx, q, cfg, c.Request.Host)
 	if analyzerError(c, err) {
 		return

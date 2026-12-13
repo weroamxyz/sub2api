@@ -8,6 +8,7 @@ import { analyzerAPI } from '../analyzerApi'
 import type { AnalyzerConfig, AnalyzerConfigPayload, AnalysisJob, RuleCandidate } from '../analyzerTypes'
 import type { ActionResult, ActionTarget } from '../types'
 import { GUARD_PLATFORMS } from '../policyModel'
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 const emit = defineEmits<{ approved: [] }>()
 const { t } = useI18n()
 const tr = (key: string, args: Record<string, string | number> = {}) => t(`admin.guard.analyzer.${key}`, args)
@@ -86,11 +87,14 @@ async function reviewed(result: ActionResult) {
   await refreshLists().catch(() => { error.value = tr('failed') })
 }
 watch(clearKey, clear => { if (clear) apiKey.value = '' })
-watch([platform, status], () => { offset.value = 0; void refreshLists().catch(() => {error.value = tr('failed')}) })
+watch([platform, status], () => {
+  if (offset.value !== 0) { offset.value = 0; return }
+  void refreshLists().catch(() => {error.value = tr('failed')})
+})
 watch(offset, () => { void refreshLists().catch(() => {error.value = tr('failed')}) })
 onMounted(() => {
   void load()
-  timer = setInterval(() => { if (!busy.value && !target.value) void refreshLists().catch(() => {error.value = tr('failed')}) }, 15000)
+  timer = setInterval(() => { if (props.active && !document.hidden && !busy.value && !target.value) void refreshLists().catch(() => {error.value = tr('failed')}) }, 15000)
 })
 onBeforeUnmount(() => { clearInterval(timer); controller.abort(); listVersion++ })
 </script>

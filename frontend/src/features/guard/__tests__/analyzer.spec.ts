@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en/admin/guard'
+import Select from '@/components/common/Select.vue'
 import Panel from '../components/AnalyzerPanel.vue'
 import type { AnalyzerConfig, RuleCandidate } from '../analyzerTypes'
 const api = vi.hoisted(() => ({get: vi.fn(), save: vi.fn(), test: vi.fn(), run: vi.fn(), jobs: vi.fn(), candidates: vi.fn()}))
@@ -16,7 +17,7 @@ beforeEach(() => {
  api.get.mockResolvedValue({config:{...config},jobs:[]});api.candidates.mockResolvedValue({items:[structuredClone(candidate)]});api.jobs.mockResolvedValue({items:[]});api.save.mockResolvedValue({...config,version:3});api.test.mockResolvedValue({connected:true,latency_ms:12,error_message:''});api.run.mockResolvedValue({status:'succeeded'})
  governance.applyGovernanceAction.mockResolvedValue({candidate_id:'c1',status:'approved_observe',version:2,policy_version:4})
 })
-afterEach(() => {wrapper?.unmount();document.body.innerHTML='';vi.useRealTimers()})
+afterEach(() => {wrapper?.unmount();document.body.innerHTML='';vi.useRealTimers();vi.restoreAllMocks()})
 async function render() {wrapper=mount(Panel,{attachTo:document.body,global:{plugins:[createI18n({legacy:false,locale:'en',messages:{en:{admin:en}}})]}});await flushPromises();return wrapper}
 describe('isolated Guard analysis and approval', () => {
  it('keeps saved credentials masked, tests unsaved config and requires a reason for CAS save', async () => {
@@ -34,4 +35,31 @@ describe('isolated Guard analysis and approval', () => {
  it('runs only through the saved configuration and refreshes the approval queue',async()=>{const w=await render();await w.get('[data-test=run-analyzer]').trigger('click');await flushPromises();expect(api.run).toHaveBeenCalledWith('');expect(api.candidates.mock.calls.length).toBeGreaterThan(1)})
  it('requires reload on a config CAS conflict and never repeats the stale save',async()=>{api.save.mockRejectedValue({status:409});const w=await render();await w.get('[data-test=analyzer-reason]').setValue('review latest version');await w.get('form').trigger('submit');await flushPromises();expect(w.get('[data-test=save-analyzer]').attributes('disabled')).toBeDefined();expect(w.text()).toContain('Settings changed elsewhere');await w.get('[data-test=reload-analyzer]').trigger('click');await flushPromises();expect(api.get).toHaveBeenCalledTimes(2)})
  it('refreshes queues silently without clearing an edited external configuration',async()=>{vi.useFakeTimers();const w=await render();await w.get('[data-test=analyzer-model]').setValue('unsaved-model');await vi.advanceTimersByTimeAsync(15000);await flushPromises();expect((w.get('[data-test=analyzer-model]').element as HTMLInputElement).value).toBe('unsaved-model');expect(api.get).toHaveBeenCalledTimes(1);expect(api.candidates).toHaveBeenCalledTimes(2)})
+})
+
+it('pauses periodic refresh while the document is hidden or the policy tab is inactive', async () => {
+ vi.useFakeTimers()
+ const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+ const w = await render()
+ await w.setProps({active:false})
+ await vi.advanceTimersByTimeAsync(15000);await flushPromises()
+ expect(api.candidates).toHaveBeenCalledTimes(1)
+ await w.setProps({active:true});hidden.mockReturnValue(true)
+ await vi.advanceTimersByTimeAsync(15000);await flushPromises()
+ expect(api.candidates).toHaveBeenCalledTimes(1)
+ hidden.mockReturnValue(false)
+ await vi.advanceTimersByTimeAsync(15000);await flushPromises()
+ expect(api.candidates).toHaveBeenCalledTimes(2)
+})
+it('resets candidate pagination with a single fetch when either filter changes', async () => {
+ api.candidates.mockResolvedValue({items:Array.from({length:50}, (_, i) => ({...candidate,candidate_id:`c${i}`}))})
+ const w = await render()
+ for (const [index, value] of [[0, 'openai'], [1, 'rejected']] as const) {
+   await w.findAll('button').find(b => b.text() === 'Next')!.trigger('click');await flushPromises()
+   expect(api.candidates).toHaveBeenLastCalledWith(expect.any(String),expect.any(String),50,50,expect.any(AbortSignal))
+   api.candidates.mockClear()
+   w.findAllComponents(Select)[index]!.vm.$emit('update:modelValue', value);await flushPromises()
+   expect(api.candidates).toHaveBeenCalledTimes(1)
+   expect(api.candidates).toHaveBeenLastCalledWith(expect.any(String),expect.any(String),50,0,expect.any(AbortSignal))
+ }
 })

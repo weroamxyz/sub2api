@@ -17,7 +17,7 @@ import type {
 } from '../policyTypes'
 import { lockBodyScroll } from '../overlay'
 import { CATEGORIES } from '../viewModel'
-const props = defineProps<{ sample?: string; samplePlatform?: GuardPlatform; refreshToken?: number }>()
+const props = defineProps<{ active?: boolean; sample?: string; samplePlatform?: GuardPlatform; refreshToken?: number }>()
 const emit = defineEmits<{ policy: [document: PolicyDocument] }>()
 const { t } = useI18n()
 const tr = (key: string, args: Record<string, string | number> = {}) =>
@@ -207,6 +207,7 @@ async function load() {
     const data = await policyAPI.getPolicy()
     document.value = { ...data, ...cloneDraft(data) }
     fullDraft.value = cloneDraft(data)
+    approvalNotice.value = ''
     emit('policy', document.value)
     conflict.value = false
     imported.value = false
@@ -266,6 +267,7 @@ async function save() {
     })
     document.value = { ...data, ...cloneDraft(data) }
     fullDraft.value = cloneDraft(data)
+    approvalNotice.value = ''
     emit('policy', document.value)
     reason.value = ''
     imported.value = false
@@ -427,7 +429,7 @@ function remove(rule: PolicyRule) {
     <button v-if="!draft || conflict" class="btn btn-secondary" :disabled="busy" @click="load">
       {{ tr('reload') }}
     </button>
-    <AnalyzerPanel @approved="candidateApproved" />
+    <AnalyzerPanel :active="props.active !== false" @approved="candidateApproved" />
     <p v-if="approvalNotice" role="status" class="rounded-xl bg-blue-50 p-4 text-blue-800 dark:bg-blue-950/30 dark:text-blue-200">{{ approvalNotice }}</p>
     <template v-if="draft && document && fullDraft">
       <section class="card p-5" data-test="global-switch-card">

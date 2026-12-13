@@ -16,20 +16,22 @@ import (
 )
 
 type Analyzer struct {
-	store         *Store
-	secret        []byte
-	blockedHosts  map[string]bool
-	blockedIPs    map[netip.Addr]struct{}
-	lookup        func(context.Context, string, string) ([]netip.Addr, error)
-	dial          func(context.Context, string, string) (net.Conn, error)
-	testTransport http.RoundTripper // test-only trusted injection, never configurable
-	mu            sync.Mutex
-	cancel        context.CancelFunc
-	done          chan struct{}
-	runCancel     context.CancelFunc
+	store          *Store
+	secret         []byte
+	identityMu     sync.RWMutex
+	trustedProxies []netip.Prefix
+	blockedHosts   map[string]bool
+	blockedIPs     map[netip.Addr]struct{}
+	lookup         func(context.Context, string, string) ([]netip.Addr, error)
+	dial           func(context.Context, string, string) (net.Conn, error)
+	testTransport  http.RoundTripper // test-only trusted injection, never configurable
+	mu             sync.Mutex
+	cancel         context.CancelFunc
+	done           chan struct{}
+	runCancel      context.CancelFunc
 }
 
-func NewAnalyzer(store *Store, secret []byte, selfURLs []string) *Analyzer {
+func NewAnalyzer(store *Store, secret []byte, selfURLs []string, trustedProxies ...string) *Analyzer {
 	a := &Analyzer{store: store, secret: slices.Clone(secret), blockedHosts: map[string]bool{}, blockedIPs: map[netip.Addr]struct{}{}, lookup: net.DefaultResolver.LookupNetIP, dial: (&net.Dialer{Timeout: 10 * time.Second}).DialContext}
 	for _, raw := range selfURLs {
 		u, err := url.Parse(raw)
@@ -37,6 +39,25 @@ func NewAnalyzer(store *Store, secret []byte, selfURLs []string) *Analyzer {
 			a.blockedHosts[strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))] = true
 		}
 	}
+	for _, raw := range trustedProxies {
+		if prefix, err := netip.ParsePrefix(raw); err == nil {
+			a.trustedProxies = append(a.trustedProxies, prefix)
+		} else if ip, err := netip.ParseAddr(raw); err == nil {
+			a.trustedProxies = append(a.trustedProxies, netip.PrefixFrom(ip, ip.BitLen()))
+		}
+	}
+	addresses, err := net.InterfaceAddrs()
+	if err != nil {
+		slog.Warn("guard analyzer could not enumerate local addresses")
+	}
+	for _, address := range addresses {
+		if prefix, err := netip.ParsePrefix(address.String()); err == nil && !prefix.Addr().IsLoopback() {
+			a.blockedIPs[prefix.Addr().Unmap()] = struct{}{}
+		}
+	}
+	store.mu.Lock()
+	store.analyzerSecret = slices.Clone(secret)
+	store.mu.Unlock()
 	return a
 }
 func (a *Analyzer) Start() {
@@ -57,12 +78,22 @@ func (a *Analyzer) Start() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if _, err := a.Run(ctx, "scheduled", "", "system"); err != nil && !errors.Is(err, ErrAnalyzerBusy) && !errors.Is(err, ErrAnalyzerInvalid) && !errors.Is(err, context.Canceled) {
-					slog.Warn("guard analyzer check failed", "reason", analyzerSafeError(err))
-				}
+				a.scheduledCheck(ctx)
 			}
 		}
 	}()
+}
+
+// A faulty analysis cycle must never terminate the gateway process or scheduler.
+func (a *Analyzer) scheduledCheck(ctx context.Context) {
+	defer func() {
+		if recover() != nil {
+			slog.Error("guard analyzer cycle recovered from panic")
+		}
+	}()
+	if _, err := a.Run(ctx, "scheduled", "", "system"); err != nil && !errors.Is(err, ErrAnalyzerBusy) && !errors.Is(err, ErrAnalyzerInvalid) && !errors.Is(err, context.Canceled) {
+		slog.Warn("guard analyzer check failed", "reason", analyzerSafeError(err))
+	}
 }
 func (a *Analyzer) Stop() {
 	a.mu.Lock()
@@ -153,7 +184,11 @@ func (a *Analyzer) Run(parent context.Context, trigger, platform, actor string) 
 		}
 		j.ScannedEvents++
 		key := e.Platform + ":" + normalizeFingerprintText(value)
-		if seen[key] || len(samples) >= cfg.MaxInputSamples {
+		if seen[key] {
+			j.SourceEventIDs = append(j.SourceEventIDs, e.ID)
+			continue
+		}
+		if len(samples) >= cfg.MaxInputSamples {
 			continue
 		}
 		seen[key] = true
