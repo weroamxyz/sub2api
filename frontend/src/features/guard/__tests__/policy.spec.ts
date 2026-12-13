@@ -176,9 +176,12 @@ it('blocks activation on benign conflicts and displays samples as text', async (
     ]
   })
   const w = await render()
+  await w.get('[aria-label="Tenant concurrency limit"]').setValue(3)
   await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('reviewed')
   await w.get('[data-test="validate"]').trigger('click')
   await flushPromises()
+  expect(w.get('[data-test="unsaved-changes"]').text()).toContain('Benign conflicts found')
+  expect(w.get('[data-test="unsaved-changes"]').text()).not.toContain('Validation passed')
   expect(w.text()).toContain('<script>normal code</script>')
   expect(w.find('script').exists()).toBe(false)
   expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
@@ -232,8 +235,22 @@ it('409 prevents repeated writes until reload; 400 displays backend validation t
   await flushPromises()
   expect(w.text()).toContain('Policy version changed')
   expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
-  await click(w, 'Reload policy (discard draft)')
+  const dock = w.get('[data-test="unsaved-changes"]')
+  expect(dock.text()).toContain('Policy version changed')
+  expect(dock.get('[data-test="review-save"]').text()).toBe('Reload policy (discard draft)')
+  for (const name of ['global-switch', 'trust-all-keys', 'platform-switch']) {
+    expect(w.get(`[data-test="${name}"]`).attributes('disabled')).toBeDefined()
+  }
+  expect(w.get('[data-test="preset-select"] button').attributes('disabled')).toBeDefined()
+  expect(w.get('#guard-policy-save-section').element.closest('fieldset')?.disabled).toBe(true)
+  expect(w.findAll('[role="tab"]').every(tab => tab.attributes('disabled') === undefined)).toBe(true)
+  await w.get('[data-test="platform-openai"]').trigger('click')
+  expect(w.get('[data-test="platform-openai"]').attributes('aria-selected')).toBe('true')
+  expect(w.get('[data-test="platform-switch"]').attributes('disabled')).toBeDefined()
+  await dock.get('[data-test="review-save"]').trigger('click')
+  await flushPromises()
   expect(api.getPolicy).toHaveBeenCalledTimes(2)
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(false)
 })
 it('exports bundle as JSON and copies AI instructions with redacted data', async () => {
   const data = {
@@ -522,6 +539,7 @@ it('links platform tabs to the current panel and supports Arrow, Home and End na
   expect(w.findAll('[role="tab"]')).toHaveLength(3)
   for (const tab of w.findAll('[role="tab"]')) expect(document.getElementById(tab.attributes('aria-controls')!)).toBe(w.get('[role="tabpanel"]').element)
   expect(w.findAll('[role="tab"] svg')).toHaveLength(3)
+  for (const icon of w.findAll('[role="tab"] svg, [role="tabpanel"] header svg')) expect(icon.attributes('aria-hidden')).toBe('true')
   for (const [from, key, to] of [
     ['anthropic', 'ArrowRight', 'openai'],
     ['openai', 'End', 'antigravity'],
@@ -590,7 +608,12 @@ it('shows pending, validated and ready states and jumps to the save section with
   expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
   await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('reviewed UI changes')
   expect(w.get('[data-test="unsaved-changes"]').text()).toContain('Ready to save and activate')
+  let finish!: (document: PolicyDocument) => void
+  api.save.mockImplementation(() => new Promise(resolve => { finish = resolve }))
   await w.get('[data-test="save"]').trigger('click')
+  expect(w.get('[data-test="unsaved-changes"]').text()).toContain(en.guard.loading)
+  expect(w.get('[data-test="unsaved-changes"]').text()).not.toContain('Validation passed')
+  finish({...policy(), version: 4})
   await flushPromises()
   expect(api.save).toHaveBeenCalledTimes(1)
   expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(false)
@@ -614,4 +637,96 @@ it('disables all three Toggle switches, preset selection and platform navigation
   await flushPromises()
   expect(w.get('[data-test="global-switch"]').attributes('disabled')).toBeUndefined()
   expect(w.findComponent(Select).props('disabled')).toBe(false)
+})
+
+
+it.each(['openai', 'antigravity'] as const)('restores a clean %s draft after reselecting or returning to the saved preset regardless of API key order', async platform => {
+  const source = policy()
+  // API JSON may order every object's properties differently without changing its policy.
+  for (const p of ['anthropic', 'openai', 'antigravity'] as const) {
+    const value = source.platforms[p]
+    source.platforms[p] = {
+      rules: value.rules.map(rule => Object.fromEntries(Object.entries(rule).reverse()) as unknown as PolicyRule),
+      thresholds: Object.fromEntries(Object.entries(value.thresholds).reverse()) as unknown as PlatformPolicy['thresholds'],
+      preset: value.preset,
+      enabled: value.enabled
+    }
+  }
+  api.getPolicy.mockResolvedValue(source)
+  const w = await render()
+  await w.get(`[data-test="platform-${platform}"]`).trigger('click')
+  await choosePreset(w, 'Balanced')
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(false)
+  await choosePreset(w, 'Strict')
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(true)
+  await choosePreset(w, 'Balanced')
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(false)
+  await w.get('[data-test="platform-anthropic"]').trigger('click')
+  await w.get('[data-test="platform-switch"]').trigger('click')
+  await w.get('[data-test="quick-reason"]').trigger('click')
+  expect(w.get('[data-test="save"]').attributes('disabled')).toBeUndefined()
+  await w.get('[data-test="save"]').trigger('click')
+  await flushPromises()
+  expect(api.validate).not.toHaveBeenCalled()
+  expect(api.save).toHaveBeenCalledWith(expect.objectContaining({platforms: expect.objectContaining({
+    [platform]: expect.objectContaining({preset: 'balanced'}), anthropic: expect.objectContaining({enabled: false})
+  })}))
+  const draft = cloneDraft(source)
+  draft.platforms[platform] = applyPreset(draft.platforms[platform], 'balanced', platform)
+  draft.platforms.anthropic.enabled = false
+  expect(canSaveShutdown(draft, source)).toBe(true)
+  draft.platforms[platform].thresholds.tenant_cap += 1
+  expect(canSaveShutdown(draft, source)).toBe(false)
+})
+it('prioritizes invalid trusted IDs and account limits over shutdown guidance', async () => {
+  const w = await render()
+  await w.get('[data-test="trust-all-keys"]').trigger('click')
+  await w.get('[data-test="trusted-key-ids"]').setValue('0')
+  await w.get('[aria-label="Maximum accounts per tenant"]').setValue(101)
+  await w.get('[data-test="global-switch"]').trigger('click')
+  expect(w.get('[data-test="unsaved-changes"]').text()).toContain(en.guard.policy.trustedKeyIDsInvalid)
+  expect(w.get('[data-test="unsaved-changes"]').text()).not.toContain(en.guard.policy.shutdownSaveHint)
+  await w.get('[data-test="trusted-key-ids"]').setValue('1')
+  expect(w.get('[data-test="unsaved-changes"]').text()).toContain(en.guard.policy.durationInvalid)
+  expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
+  await w.get('[aria-label="Maximum accounts per tenant"]').setValue(1)
+  expect(w.get('[data-test="unsaved-changes"]').text()).toContain(en.guard.policy.shutdownSaveHint)
+  await w.get('[data-test="global-switch"]').trigger('click')
+  await w.get('[aria-label="Idle sticky lease (seconds, default 1800 = 30 minutes)"]').setValue(59)
+  expect(w.get('[data-test="unsaved-changes"]').text()).toContain(en.guard.policy.durationInvalid)
+})
+it.each(['editor', 'import'] as const)('disables platform tabs while the %s dialog is open and restores navigation on close', async dialog => {
+  const w = await render()
+  if (dialog === 'editor') await w.get('[data-test="add-rule"]').trigger('click')
+  else await click(w, 'Import AI rule pack JSON')
+  expect(w.get('[role="dialog"]').exists()).toBe(true)
+  expect(w.findAll('[role="tab"]').every(tab => tab.attributes('disabled') !== undefined)).toBe(true)
+  await w.get('[data-test="platform-anthropic"]').trigger('keydown', {key: 'End'})
+  expect(w.get('[data-test="platform-anthropic"]').attributes('aria-selected')).toBe('true')
+  await w.get('[role="dialog"]').trigger('keydown', {key: 'Escape'})
+  expect(w.findAll('[role="tab"]').every(tab => tab.attributes('disabled') === undefined)).toBe(true)
+})
+it('leaves modified platform navigation keys to the browser', async () => {
+  const w = await render()
+  for (const modifier of ['altKey', 'ctrlKey', 'metaKey']) {
+    const event = new KeyboardEvent('keydown', {key: 'ArrowLeft', [modifier]: true, bubbles: true, cancelable: true})
+    w.get('[data-test="platform-anthropic"]').element.dispatchEvent(event)
+    await flushPromises()
+    expect(event.defaultPrevented).toBe(false)
+    expect(w.get('[data-test="platform-anthropic"]').attributes('aria-selected')).toBe('true')
+  }
+})
+it('keeps document validation outside the platform panel and scrolls smoothly without reduced motion', async () => {
+  const w = await render()
+  const section = w.get('#guard-policy-save-section')
+  expect(section.element.closest('[role="tabpanel"]')).toBeNull()
+  expect(section.element.closest('fieldset')?.disabled).toBe(false)
+  const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+  vi.spyOn(window, 'matchMedia').mockReturnValue({...media, matches: false})
+  const scroll = vi.fn()
+  Object.defineProperty(section.element, 'scrollIntoView', {configurable: true, value: scroll})
+  await w.get('[aria-label="Tenant concurrency limit"]').setValue(3)
+  await w.get('[data-test="review-save"]').trigger('click')
+  expect(scroll).toHaveBeenCalledWith({behavior: 'smooth', block: 'start'})
+  expect(document.activeElement).toBe(section.element)
 })

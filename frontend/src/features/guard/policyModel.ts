@@ -4,8 +4,33 @@ export const clonePlatform = (value: PlatformPolicy): PlatformPolicy =>
     JSON.stringify({
       enabled: value.enabled ?? true,
       preset: value.preset,
-      thresholds: { ...value.thresholds, max_accounts_per_tenant: value.thresholds.max_accounts_per_tenant ?? 1, idle_ttl_seconds: value.thresholds.idle_ttl_seconds ?? 1800, reclaim_idle_seconds: value.thresholds.reclaim_idle_seconds ?? 180 },
-      rules: value.rules
+      thresholds: {
+        distill_refusal_limit: value.thresholds.distill_refusal_limit,
+        distill_window_seconds: value.thresholds.distill_window_seconds,
+        deny_ttl_seconds: value.thresholds.deny_ttl_seconds,
+        simhash_mode: value.thresholds.simhash_mode,
+        simhash_burst_limit: value.thresholds.simhash_burst_limit,
+        simhash_burst_rpm: value.thresholds.simhash_burst_rpm,
+        simhash_similarity_percent: value.thresholds.simhash_similarity_percent,
+        taint_replay_mode: value.thresholds.taint_replay_mode,
+        tenant_cap: value.thresholds.tenant_cap,
+        max_accounts_per_tenant: value.thresholds.max_accounts_per_tenant ?? 1,
+        idle_ttl_seconds: value.thresholds.idle_ttl_seconds ?? 1800,
+        reclaim_idle_seconds: value.thresholds.reclaim_idle_seconds ?? 180
+      },
+      rules: value.rules.map(rule => ({
+        rule_id: rule.rule_id,
+        name: rule.name,
+        category: rule.category,
+        mode: rule.mode,
+        builtin: rule.builtin,
+        match_type: rule.match_type,
+        pattern: rule.pattern,
+        action_keywords: rule.action_keywords,
+        target_keywords: rule.target_keywords,
+        max_distance: rule.max_distance,
+        description: rule.description
+      }))
     })
   )
 export function applyPreset(
@@ -21,7 +46,23 @@ export function applyPreset(
         : [2, 3600, 1, 30, 15, 85]
   if (platform !== 'anthropic') {
     const [limit, ttl, cap, burst, rpm, similarity] = preset === 'lenient' ? [10,900,3,200,100,95] : preset === 'balanced' ? [5,1800,2,120,60,92] : [3,3600,1,80,40,90]
-    return {preset, enabled: next.enabled, rules: [], thresholds: {max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit: limit, distill_window_seconds:600, deny_ttl_seconds:ttl, tenant_cap:cap, simhash_burst_limit:burst, simhash_burst_rpm:rpm, simhash_similarity_percent:similarity, simhash_mode:preset === 'strict' ? 'observe' : 'off', taint_replay_mode:preset === 'strict' ? 'observe' : 'off'}}
+    next.preset = preset
+    next.rules = []
+    Object.assign(next.thresholds, {
+      max_accounts_per_tenant: 1,
+      idle_ttl_seconds: 1800,
+      reclaim_idle_seconds: 180,
+      distill_refusal_limit: limit,
+      distill_window_seconds: 600,
+      deny_ttl_seconds: ttl,
+      tenant_cap: cap,
+      simhash_burst_limit: burst,
+      simhash_burst_rpm: rpm,
+      simhash_similarity_percent: similarity,
+      simhash_mode: preset === 'strict' ? 'observe' : 'off',
+      taint_replay_mode: preset === 'strict' ? 'observe' : 'off'
+    })
+    return next
   }
   next.preset = preset
   Object.assign(next.thresholds, {
@@ -154,7 +195,7 @@ export function canSaveShutdown(draft: PolicyDraft, saved: PolicyDraft): boolean
   if (!draft.enabled) return true
   if (!saved.enabled) return false
   return GUARD_PLATFORMS.some(p => !draft.platforms[p].enabled) &&
-    GUARD_PLATFORMS.every(p => !draft.platforms[p].enabled || JSON.stringify(draft.platforms[p]) === JSON.stringify(saved.platforms[p]))
+    GUARD_PLATFORMS.every(p => !draft.platforms[p].enabled || JSON.stringify(clonePlatform(draft.platforms[p])) === JSON.stringify(clonePlatform(saved.platforms[p])))
 }
 export function importPolicyPack(text: string, draft: PolicyDraft, observe: boolean, selected: GuardPlatform = 'anthropic'): PolicyDraft {
   const pack = JSON.parse(text)

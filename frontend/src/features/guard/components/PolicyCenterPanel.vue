@@ -112,7 +112,7 @@ const presetHint = computed(() => {
   return tr(`${selected.value === 'anthropic' ? '' : 'agent_'}${draft.value.preset}Hint`)
 })
 const hasUnsavedChanges = computed(() => !!fullDraft.value && !!document.value && (
-  JSON.stringify(fullDraft.value) !== JSON.stringify(cloneDraft(document.value)) || !trustedKeyIDsValid.value
+  JSON.stringify(cloneDraft(fullDraft.value)) !== JSON.stringify(cloneDraft(document.value)) || !trustedKeyIDsValid.value
 ))
 const saveSection = ref<HTMLElement>()
 function reviewAndSave() {
@@ -123,7 +123,7 @@ function reviewAndSave() {
   })
 }
 async function handlePlatformKeydown(event: KeyboardEvent, platform: GuardPlatform) {
-  if (busy.value || editor.value || importOpen.value) return
+  if (event.altKey || event.ctrlKey || event.metaKey || busy.value || editor.value || importOpen.value) return
   const index = GUARD_PLATFORMS.indexOf(platform)
   let next: number
   switch (event.key) {
@@ -162,8 +162,12 @@ const canSave = computed(() => !busy.value && !conflict.value && durationsValid.
   reason.value.trim().length >= 3 && reason.value.trim().length <= 1000)
 const draftStatus = computed(() => {
   if (conflict.value) return tr('conflict')
+  if (!trustedKeyIDsValid.value) return tr('trustedKeyIDsInvalid')
+  if (!durationsValid.value) return tr('durationInvalid')
+  if (busy.value) return t('admin.guard.loading')
   if (canSave.value) return tr('readyToSave')
   if (shutdown.value) return tr('shutdownSaveHint')
+  if (hasBlock.value && validation.value?.benign_conflicts.length) return tr('benignFailed')
   if (validation.value?.valid && (!hasBlock.value || (validation.value.can_activate_block && !validation.value.benign_conflicts.length))) {
     return tr('validatedDraft')
   }
@@ -467,7 +471,7 @@ function remove(rule: PolicyRule) {
               @click="selected = platform"
               @keydown="handlePlatformKeydown($event, platform)"
             >
-              <span class="guard-policy-tab-icon"><PlatformIcon :platform="platform" size="sm" /></span>
+              <span class="guard-policy-tab-icon"><PlatformIcon :platform="platform" size="sm" aria-hidden="true" /></span>
               <span>{{ tr(platform) }}</span>
               <span class="guard-policy-status" :class="fullDraft.platforms[platform].enabled ? 'guard-policy-status-on' : 'guard-policy-status-off'">
                 <span class="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
@@ -484,7 +488,7 @@ function remove(rule: PolicyRule) {
           class="guard-policy-tabpanel space-y-5"
         >
           <header class="space-y-3 px-1">
-            <h2 class="flex items-center gap-2 text-lg font-semibold"><PlatformIcon :platform="selected" size="lg" />{{ tr('platformTitle', { platform: tr(selected) }) }}</h2>
+            <h2 class="flex items-center gap-2 text-lg font-semibold"><PlatformIcon :platform="selected" size="lg" aria-hidden="true" />{{ tr('platformTitle', { platform: tr(selected) }) }}</h2>
             <p class="text-sm text-gray-500 dark:text-gray-400">{{ tr('independent') }}</p>
             <p v-if="selected !== 'anthropic'" class="rounded-lg bg-blue-50 p-3 text-sm text-blue-800 dark:bg-blue-950/30 dark:text-blue-200">{{ tr('agentHint') }}</p>
           </header>
@@ -629,107 +633,109 @@ function remove(rule: PolicyRule) {
                 </li>
               </ul>
             </section>
-            <section id="guard-policy-save-section" ref="saveSection" tabindex="-1" aria-labelledby="guard-policy-save-title" class="card guard-policy-save-section space-y-4 p-5">
-              <h2 id="guard-policy-save-title" class="text-lg font-semibold">{{ tr('sandbox') }}</h2>
-              <p class="text-sm text-gray-500 dark:text-gray-400">
-                {{ tr('sandboxHint', { count: document.benign_corpus_count }) }}
-              </p>
-              <label class="block text-sm"
-                >{{ tr('samples')
-                }}<textarea
-                  v-model="samples"
-                  rows="5"
-                  class="input mt-2 w-full"
-                  :aria-label="tr('samples')"
-                />
-              </label>
-              <button class="btn btn-secondary" data-test="validate" @click="validate">
-                {{ tr('validate') }}
-              </button>
-              <div v-if="validation" class="space-y-3" data-test="validation">
-                <p
-                  class="font-semibold"
-                  :class="
-                    validation.benign_conflicts.length
-                      ? 'text-red-600 dark:text-red-300'
-                      : 'text-emerald-700 dark:text-emerald-300'
-                  "
-                >
-                  {{
-                    validation.benign_conflicts.length
-                      ? tr('benignFailed')
-                      : tr('benignPassed', { count: document.benign_corpus_count })
-                  }}
-                </p>
-                <p v-for="item in validation.errors" :key="item" class="text-red-600 dark:text-red-300">
-                  {{ item }}
-                </p>
-                <p
-                  v-for="(item, i) in validation.benign_conflicts"
-                  :key="i"
-                  class="rounded bg-red-50 p-3 text-red-700 dark:bg-red-950/30 dark:text-red-300"
-                >
-                  {{ item.platform }} · {{ item.rule_name }} ({{ item.mode }}) — {{ item.sample }}
-                </p>
-                <p>
-                  {{
-                    tr('backtest', {
-                      scanned: validation.recent_backtest.scanned_events,
-                      matched: validation.recent_backtest.matched_events
-                    })
-                  }}
-                </p>
-                <ul>
-                  <li
-                    v-for="item in validation.recent_backtest.by_rule"
-                    :key="item.rule_id"
-                    class="text-sm"
-                  >
-                    {{ item.rule_id }}: {{ item.matched_count }}
-                  </li>
-                </ul>
-                <ul class="space-y-2">
-                  <li
-                    v-for="(item, i) in validation.sample_results"
-                    :key="i"
-                    class="rounded border border-gray-200 p-3 text-sm dark:border-dark-700"
-                  >
-                    <p class="whitespace-pre-wrap break-words">{{ item.sample }}</p>
-                    <p>
-                      {{ item.matched ? tr('matched') : tr('notMatched') }} ·
-                      {{ item.matched_rules.map((r) => `${r.rule_name} (${tr(r.mode)})`).join(', ') }}
-                    </p>
-                  </li>
-                </ul>
-              </div>
-              <p class="text-sm text-amber-700 dark:text-amber-300">
-                {{ tr(shutdown ? 'shutdownSaveHint' : 'saveHint') }}
-              </p>
-              <label class="block text-sm"
-                >{{ tr('reason')
-                }}<textarea
-                  v-model="reason"
-                  class="input mt-2 w-full"
-                  rows="2"
-                  minlength="3"
-                  maxlength="1000"
-                  :aria-label="tr('reason')"
-                />
-              </label>
-              <button v-if="shutdown" class="btn btn-secondary" data-test="quick-reason" @click="quickReason">{{ tr('quickReason') }}</button>
-              <button class="btn btn-primary" :disabled="!canSave" data-test="save" @click="save">
-                {{ tr('save') }}
-              </button>
-            </section>
           </fieldset>
         </div>
       </div>
-      <div v-if="hasUnsavedChanges" class="guard-policy-save-dock" data-test="unsaved-changes">
+      <fieldset :disabled="busy || conflict">
+        <section id="guard-policy-save-section" ref="saveSection" tabindex="-1" aria-labelledby="guard-policy-save-title" class="card guard-policy-save-section space-y-4 p-5">
+          <h2 id="guard-policy-save-title" class="text-lg font-semibold">{{ tr('sandbox') }}</h2>
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            {{ tr('sandboxHint', { count: document.benign_corpus_count }) }}
+          </p>
+          <label class="block text-sm"
+            >{{ tr('samples')
+            }}<textarea
+              v-model="samples"
+              rows="5"
+              class="input mt-2 w-full"
+              :aria-label="tr('samples')"
+            />
+          </label>
+          <button class="btn btn-secondary" data-test="validate" @click="validate">
+            {{ tr('validate') }}
+          </button>
+          <div v-if="validation" class="space-y-3" data-test="validation">
+            <p
+              class="font-semibold"
+              :class="
+                validation.benign_conflicts.length
+                  ? 'text-red-600 dark:text-red-300'
+                  : 'text-emerald-700 dark:text-emerald-300'
+              "
+            >
+              {{
+                validation.benign_conflicts.length
+                  ? tr('benignFailed')
+                  : tr('benignPassed', { count: document.benign_corpus_count })
+              }}
+            </p>
+            <p v-for="item in validation.errors" :key="item" class="text-red-600 dark:text-red-300">
+              {{ item }}
+            </p>
+            <p
+              v-for="(item, i) in validation.benign_conflicts"
+              :key="i"
+              class="rounded bg-red-50 p-3 text-red-700 dark:bg-red-950/30 dark:text-red-300"
+            >
+              {{ item.platform }} · {{ item.rule_name }} ({{ item.mode }}) — {{ item.sample }}
+            </p>
+            <p>
+              {{
+                tr('backtest', {
+                  scanned: validation.recent_backtest.scanned_events,
+                  matched: validation.recent_backtest.matched_events
+                })
+              }}
+            </p>
+            <ul>
+              <li
+                v-for="item in validation.recent_backtest.by_rule"
+                :key="item.rule_id"
+                class="text-sm"
+              >
+                {{ item.rule_id }}: {{ item.matched_count }}
+              </li>
+            </ul>
+            <ul class="space-y-2">
+              <li
+                v-for="(item, i) in validation.sample_results"
+                :key="i"
+                class="rounded border border-gray-200 p-3 text-sm dark:border-dark-700"
+              >
+                <p class="whitespace-pre-wrap break-words">{{ item.sample }}</p>
+                <p>
+                  {{ item.matched ? tr('matched') : tr('notMatched') }} ·
+                  {{ item.matched_rules.map((r) => `${r.rule_name} (${tr(r.mode)})`).join(', ') }}
+                </p>
+              </li>
+            </ul>
+          </div>
+          <p class="text-sm text-amber-700 dark:text-amber-300">
+            {{ tr(shutdown ? 'shutdownSaveHint' : 'saveHint') }}
+          </p>
+          <label class="block text-sm"
+            >{{ tr('reason')
+            }}<textarea
+              v-model="reason"
+              class="input mt-2 w-full"
+              rows="2"
+              minlength="3"
+              maxlength="1000"
+              :aria-label="tr('reason')"
+            />
+          </label>
+          <button v-if="shutdown" class="btn btn-secondary" data-test="quick-reason" @click="quickReason">{{ tr('quickReason') }}</button>
+          <button class="btn btn-primary" :disabled="!canSave" data-test="save" @click="save">
+            {{ tr('save') }}
+          </button>
+        </section>
+      </fieldset>
+      <div v-if="hasUnsavedChanges || conflict" class="guard-policy-save-dock" data-test="unsaved-changes">
         <div class="min-w-0" role="status" aria-live="polite">
           <p class="text-sm font-semibold">{{ tr('unsavedChanges') }}</p>
           <p class="mt-1 text-xs text-gray-600 dark:text-gray-300">{{ draftStatus }}</p>
         </div>
-        <button type="button" class="btn btn-primary shrink-0" data-test="review-save" :disabled="busy" @click="reviewAndSave">{{ tr('reviewAndSave') }}</button>
+        <button type="button" class="btn btn-primary shrink-0" data-test="review-save" :disabled="busy" @click="conflict ? load() : reviewAndSave()">{{ tr(conflict ? 'reload' : 'reviewAndSave') }}</button>
       </div>
     </template>
     <div
