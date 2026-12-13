@@ -38,7 +38,7 @@ function platformPolicy(): PlatformPolicy {
       simhash_burst_rpm: 10,
       simhash_similarity_percent: 90,
       taint_replay_mode: 'block',
-      tenant_cap: 2,
+      max_accounts_per_tenant: 1, tenant_cap: 2,
       idle_ttl_seconds: 1800,
       reclaim_idle_seconds: 180
     },
@@ -101,7 +101,7 @@ it('applies all preset refusal and concurrency limits without changing source', 
     expect(next.thresholds).toMatchObject({
       distill_refusal_limit: limit,
       deny_ttl_seconds: ttl,
-      tenant_cap: cap,
+      max_accounts_per_tenant: 1, tenant_cap: cap,
       distill_window_seconds: 600
     })
     expect(next.rules[0]!.mode).toBe(name === 'lenient' ? 'observe' : 'block')
@@ -307,7 +307,7 @@ it('preserves independent platform drafts and sample buffers on switching', asyn
 it('uses all platform preset numbers exactly and leaves agent preset rules empty', () => {
  for (const platform of ['openai','antigravity'] as const) {
   for (const [preset,limit,ttl,mode,burst,rpm,similarity,cap] of [['lenient',10,900,'off',200,100,95,3],['balanced',5,1800,'off',120,60,92,2],['strict',3,3600,'observe',80,40,90,1]] as const) {
-   expect(applyPreset(platformPolicy(),preset,platform)).toEqual({preset,enabled:true,rules:[],thresholds:{idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit:limit,distill_window_seconds:600,deny_ttl_seconds:ttl,simhash_mode:mode,simhash_burst_limit:burst,simhash_burst_rpm:rpm,simhash_similarity_percent:similarity,taint_replay_mode:mode,tenant_cap:cap}})
+   expect(applyPreset(platformPolicy(),preset,platform)).toEqual({preset,enabled:true,rules:[],thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit:limit,distill_window_seconds:600,deny_ttl_seconds:ttl,simhash_mode:mode,simhash_burst_limit:burst,simhash_burst_rpm:rpm,simhash_similarity_percent:similarity,taint_replay_mode:mode,tenant_cap:cap}})
   }
  }
 })
@@ -349,13 +349,13 @@ it('defaults missing legacy switches and lease durations without losing explicit
  }
  const draft=cloneDraft(legacy)
  expect(draft.enabled).toBe(true)
- for (const p of Object.values(draft.platforms)) expect(p).toMatchObject({enabled:true,thresholds:{idle_ttl_seconds:1800,reclaim_idle_seconds:180}})
+ for (const p of Object.values(draft.platforms)) expect(p).toMatchObject({enabled:true,thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180}})
  draft.enabled=false; draft.platforms.openai.enabled=false
  expect(cloneDraft(draft)).toEqual(draft)
 })
 it.each(['anthropic','openai','antigravity'] as const)('includes lease defaults in every %s preset without re-enabling a disabled platform', platform => {
  const source=platformPolicy(); source.enabled=false
- for (const preset of ['lenient','balanced','strict'] as const) expect(applyPreset(source,preset,platform)).toMatchObject({enabled:false,thresholds:{idle_ttl_seconds:1800,reclaim_idle_seconds:180}})
+ for (const preset of ['lenient','balanced','strict'] as const) expect(applyPreset(source,preset,platform)).toMatchObject({enabled:false,thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180}})
 })
 it('saves global shutdown directly with a reason even after benign conflicts', async () => {
  api.validate.mockResolvedValue({...valid(), can_activate_block:false,benign_conflicts:[{platform:'anthropic',rule_id:'x',rule_name:'x',mode:'block',sample:'benign'}]})
@@ -399,15 +399,20 @@ it('rejects invalid lease values and imports, accepts boundaries and explicit sh
  for (const [idle,reclaim] of [[60,30],[86400,86400],[1800,180]]) expect(validLeaseDurations({...t,idle_ttl_seconds:idle,reclaim_idle_seconds:reclaim})).toBe(true)
  for (const [idle,reclaim] of [[59,30],[86401,180],[60,61],[1800,29],[1800.5,30],[1800,30.5]]) {
   expect(validLeaseDurations({...t,idle_ttl_seconds:idle,reclaim_idle_seconds:reclaim})).toBe(false)
-  expect(()=>importPolicyPack(JSON.stringify({thresholds:{idle_ttl_seconds:idle,reclaim_idle_seconds:reclaim}}),policy(),true)).toThrow()
+  expect(()=>importPolicyPack(JSON.stringify({thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:idle,reclaim_idle_seconds:reclaim}}),policy(),true)).toThrow()
  }
- const imported=importPolicyPack(JSON.stringify({schema:'sub2api.guard.policy_pack.v1',enabled:false,platforms:{openai:{enabled:false,thresholds:{idle_ttl_seconds:900,reclaim_idle_seconds:90}}}}),policy(),true)
- expect(imported).toMatchObject({enabled:false,platforms:{openai:{enabled:false,thresholds:{idle_ttl_seconds:900,reclaim_idle_seconds:90}},anthropic:{enabled:true}}})
+ const imported=importPolicyPack(JSON.stringify({schema:'sub2api.guard.policy_pack.v1',enabled:false,platforms:{openai:{enabled:false,thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:900,reclaim_idle_seconds:90}}}}),policy(),true)
+ expect(imported).toMatchObject({enabled:false,platforms:{openai:{enabled:false,thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:900,reclaim_idle_seconds:90}},anthropic:{enabled:true}}})
  expect(importPolicyPack(JSON.stringify({enabled:false}),policy(),true,'antigravity').platforms.antigravity.enabled).toBe(false)
  expect(()=>importPolicyPack(JSON.stringify({enabled:'false'}),policy(),true)).toThrow()
 })
 it('checks active platform duration bounds before validation or save', async () => {
  const w=await render()
+ const accounts=w.get('[aria-label="Maximum accounts per tenant"]')
+ await accounts.setValue(101)
+ await w.get('[data-test="validate"]').trigger('click'); await flushPromises()
+ expect(api.validate).not.toHaveBeenCalled()
+ await accounts.setValue(2)
  const input=w.get('[aria-label="Idle sticky lease (seconds, default 1800 = 30 minutes)"]')
  await input.setValue(59)
  expect(w.text()).toContain('Check every enabled platform')
@@ -419,7 +424,7 @@ it('checks active platform duration bounds before validation or save', async () 
  expect(api.validate).not.toHaveBeenCalled()
  await w.get('[aria-label="Full pool protection (seconds, default 180 = 3 minutes)"]').setValue(60)
  await w.get('[data-test="validate"]').trigger('click'); await flushPromises()
- expect(api.validate).toHaveBeenCalledWith(expect.objectContaining({enabled:true,platforms:expect.objectContaining({anthropic:expect.objectContaining({enabled:true,thresholds:expect.objectContaining({idle_ttl_seconds:600,reclaim_idle_seconds:60})})})}))
+ expect(api.validate).toHaveBeenCalledWith(expect.objectContaining({enabled:true,platforms:expect.objectContaining({anthropic:expect.objectContaining({enabled:true,thresholds:expect.objectContaining({max_accounts_per_tenant:2,idle_ttl_seconds:600,reclaim_idle_seconds:60})})})}))
 })
 
 it('defaults legacy and imported trust fields and rejects invalid key IDs', () => {
@@ -458,4 +463,14 @@ it('switches tenant trust modes, validates IDs and sends hot policy payloads', a
  await flushPromises()
  expect(w.find('#guard-key-ids-error').exists()).toBe(false)
  expect(w.get('[data-test="save"]').attributes()).not.toHaveProperty('disabled')
+})
+
+it('defaults legacy max accounts to one and bounds account borrowing', () => {
+ const source=policy()
+ const legacy=JSON.parse(JSON.stringify(source))
+ for(const p of Object.values(legacy.platforms) as {thresholds:{max_accounts_per_tenant?:number}}[]) delete p.thresholds.max_accounts_per_tenant
+ const restored=importPolicyPack(JSON.stringify({schema:'sub2api.guard.policy_pack.v1',...legacy}),source,false)
+ for(const p of Object.values(restored.platforms)) expect(p.thresholds.max_accounts_per_tenant).toBe(1)
+ for(const n of [1,2,3,100]) expect(validLeaseDurations({...source.platforms.antigravity.thresholds,max_accounts_per_tenant:n})).toBe(true)
+ for(const n of [0,-1,101,1.5]) expect(validLeaseDurations({...source.platforms.antigravity.thresholds,max_accounts_per_tenant:n})).toBe(false)
 })

@@ -111,6 +111,7 @@ const numericKeys = [
   'simhash_burst_rpm',
   'simhash_similarity_percent',
   'tenant_cap',
+  'max_accounts_per_tenant',
   'idle_ttl_seconds',
   'reclaim_idle_seconds'
 ] as const
@@ -434,7 +435,7 @@ function remove(rule: PolicyRule) {
                   v-model.number="draft.thresholds[key]"
                   type="number"
                   :min="key === 'idle_ttl_seconds' ? 60 : key === 'reclaim_idle_seconds' ? 30 : 1"
-                  :max="key === 'simhash_similarity_percent' ? 100 : key === 'reclaim_idle_seconds' ? draft.thresholds.idle_ttl_seconds : key === 'idle_ttl_seconds' ? 86400 : undefined"
+                  :max="(key === 'simhash_similarity_percent' || key === 'max_accounts_per_tenant') ? 100 : key === 'reclaim_idle_seconds' ? draft.thresholds.idle_ttl_seconds : key === 'idle_ttl_seconds' ? 86400 : undefined"
                   class="input mt-1 w-full"
                   :aria-label="tr(key)"
                   @input="custom"

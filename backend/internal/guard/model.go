@@ -3,6 +3,7 @@ package guard
 import "time"
 
 type Account struct {
+	Concurrency         int
 	ID                  int64
 	Name, Platform      string
 	ProxyID             *int64

@@ -81,20 +81,21 @@ type sample struct {
 	Request string
 }
 type Runtime struct {
-	policy             policyState
-	policyMu           sync.Mutex
-	Config             Config
-	Store              *Store
-	Leases             *LeasePool
-	Redis              *redis.Client
-	ResolvePlatform    func(context.Context, *int64, string, string, string) string
-	ResolveAccount     func(context.Context, int64) (Account, error)
-	AccountSchedulable func(context.Context, int64) bool
-	PoolCandidates     func(context.Context, string, *int64, string) ([]Account, error)
-	mu                 sync.Mutex
-	samples            map[string][]sample
-	hits               map[string][]sample
-	evals              map[string]int64
+	policy                     policyState
+	policyMu                   sync.Mutex
+	Config                     Config
+	Store                      *Store
+	Leases                     *LeasePool
+	Redis                      *redis.Client
+	ResolvePlatform            func(context.Context, *int64, string, string, string) string
+	ResolveAccount             func(context.Context, int64) (Account, error)
+	AccountSchedulable         func(context.Context, int64) bool
+	AccountSchedulableForModel func(context.Context, int64, string) bool
+	PoolCandidates             func(context.Context, string, *int64, string) ([]Account, error)
+	mu                         sync.Mutex
+	samples                    map[string][]sample
+	hits                       map[string][]sample
+	evals                      map[string]int64
 }
 
 var defaultRuntime atomic.Pointer[Runtime]
@@ -102,6 +103,8 @@ var defaultRuntime atomic.Pointer[Runtime]
 func New(c Config, store *Store, rdb *redis.Client) *Runtime {
 	r := &Runtime{Config: c, Store: store, Redis: rdb, samples: map[string][]sample{}, hits: map[string][]sample{}, evals: map[string]int64{}}
 	r.Leases = NewLeasePool(c, rdb)
+	r.Leases.Prepare = r.leaseAdmission
+	r.Leases.DynamicMaxAccounts = func(platform string) int { return r.policyThresholds(platform).MaxAccountsPerTenant }
 	r.Leases.DynamicCap = func(platform string) int { return r.policyThresholds(platform).TenantCap }
 	r.Leases.DynamicTiming = func(platform string) (time.Duration, time.Duration) {
 		t := r.policyThresholds(platform)

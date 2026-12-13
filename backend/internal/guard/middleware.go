@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/googleapi"
 	"github.com/gin-gonic/gin"
 )
 
@@ -47,7 +49,7 @@ func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
 		_ = c.Request.Body.Close()
 		if err != nil || len(body) > 32<<20 {
 			stripInternal(c.Request.Header)
-			c.AbortWithStatusJSON(413, gin.H{"error": gin.H{"type": "request_too_large", "message": "request exceeds guard inspection limit"}})
+			abortIngress(c, 413, "request_too_large", "request exceeds guard inspection limit", "")
 			return false
 		}
 		c.Request.Body = io.NopCloser(bytes.NewReader(body))
@@ -78,9 +80,9 @@ func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
 				retry = denied.RetryAfter
 			}
 			if retry > 0 {
-				c.Header("Retry-After", "30")
+				c.Header("Retry-After", strconv.Itoa(retry))
 			}
-			c.AbortWithStatusJSON(status, gin.H{"error": gin.H{"type": "guard_policy", "message": err.Error()}, "request_id": s.ID})
+			abortIngress(c, status, "guard_policy", err.Error(), s.ID)
 			return false
 		}
 	}
@@ -112,4 +114,19 @@ func (w *guardWriter) WriteHeader(code int) {
 		w.Header().Set("Retry-After", "3")
 	}
 	w.ResponseWriter.WriteHeader(code)
+}
+
+func abortIngress(c *gin.Context, status int, kind, message, requestID string) {
+	if strings.Contains(c.Request.URL.Path, "/v1beta/") {
+		c.AbortWithStatusJSON(status, gin.H{"error": gin.H{"code": status, "message": message, "status": googleIngressStatus(status)}, "request_id": requestID})
+		return
+	}
+	c.AbortWithStatusJSON(status, gin.H{"error": gin.H{"type": kind, "message": message}, "request_id": requestID})
+}
+
+func googleIngressStatus(status int) string {
+	if status == 503 {
+		return "UNAVAILABLE"
+	}
+	return googleapi.HTTPStatusToGoogleStatus(status)
 }

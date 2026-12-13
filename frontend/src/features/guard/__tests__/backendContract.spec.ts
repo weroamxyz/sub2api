@@ -63,7 +63,7 @@ describe('Guard frontend against real backend handler responses', () => {
     const policy = await policyAPI.getPolicy()
     expect(policy).toEqual(contract.policy.data)
     expect(policy.enabled).toBe(true)
-    for (const platform of Object.values(policy.platforms)) expect(platform).toMatchObject({enabled:true,thresholds:{idle_ttl_seconds:1800,reclaim_idle_seconds:180}})
+    for (const platform of Object.values(policy.platforms)) expect(platform).toMatchObject({enabled:true,thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180}})
     expect(policy.platforms.anthropic.rules[0]?.action_keywords).toEqual([])
     expect(Object.keys(policy.platforms).sort()).toEqual(['anthropic', 'antigravity', 'openai'])
     expect(policy.platforms.openai.rules).toEqual([])

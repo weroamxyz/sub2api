@@ -13,6 +13,7 @@ export interface PolicyThresholds {
   simhash_similarity_percent: number
   taint_replay_mode: PolicyMode
   tenant_cap: number
+  max_accounts_per_tenant: number
 }
 export interface PolicyRule {
   rule_id: string

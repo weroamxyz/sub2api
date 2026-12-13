@@ -58,6 +58,11 @@ func TestAdminFrontendContract(t *testing.T) {
 		t.Fatal(events, err)
 	}
 	event := events[0]
+	ticket, err := r.Leases.Acquire(ctx, s.Tenant, []Account{account})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Leases.Release(context.Background(), ticket) }()
 	for _, kind := range []string{"deny", "quarantine"} {
 		until := time.Now().Add(time.Hour)
 		control := Control{ID: kind + "-contract", Kind: kind, Tenant: s.Tenant, AccountID: 8, AccountName: account.Name, Platform: account.Platform, Category: "frontier_llm", ReasonCode: "TOS_VIOLATION", Reason: "review required", Status: "active", CreatedAt: time.Now(), Version: 1, SourceEventID: event.ID}
@@ -68,11 +73,6 @@ func TestAdminFrontendContract(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ticket, err := r.Leases.Acquire(ctx, s.Tenant, []Account{account})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = r.Leases.Release(context.Background(), ticket) }()
 	query := url.Values{"start_time": {time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)}, "end_time": {time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)}, "page": {"1"}, "page_size": {"20"}, "platform": {"anthropic"}, "stage": {"upstream"}, "category": {"frontier_llm"}, "decision": {"block_request"}, "api_key_id": {"1"}, "tenant_key": {s.Tenant.Key}, "account_id": {"8"}, "request_id": {"provider-1"}, "keyword": {"refusal"}}
 	page := request("requests", "GET", "requests?"+query.Encode(), "", 200)
 	if page["total"] != float64(1) {

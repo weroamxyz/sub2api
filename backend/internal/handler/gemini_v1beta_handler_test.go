@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -287,4 +288,19 @@ func TestGeminiV1BetaGetModel_CompositeAntigravityRoute(t *testing.T) {
 		(&GatewayHandler{}).GeminiV1BetaModels(c)
 		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	})
+}
+
+func TestGeminiV1BetaNoReplayStopsBeforeAnotherAccount(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	f := newGeminiClientCancelFixture(t)
+	cfg := guard.DefaultConfig("no-replay-test")
+	cfg.Enabled = true
+	r := guard.New(cfg, guard.NewStore(nil), nil)
+	scope := r.Begin(http.Header{}, []byte(`{"contents":[]}`), 1, "key", "/antigravity/v1beta/models/gemini-2.5-flash:generateContent")
+	f.ctx = guard.WithScope(f.ctx, scope)
+	r.Observe(f.ctx, guard.Account{ID: 9201, Platform: "antigravity"}, 200, "", guard.Signal{Category: "frontier_llm", Reason: "refusal"})
+	require.True(t, guard.NoReplay(f.ctx))
+	rec, _ := f.serve(t, "/v1beta/models/*modelAction", "/v1beta/models/gemini-2.5-flash:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, f.handler.GeminiV1BetaModels)
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.Zero(t, f.upstream.calls.Load(), "terminal guard decision must not reach another account")
 }

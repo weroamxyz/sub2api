@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -258,13 +259,94 @@ func (r *Runtime) hasFreeAlternative(ctx context.Context, s *Scope, a Account) (
 	for _, q := range quarantines {
 		blocked[q.AccountID] = true
 	}
+	owners := map[string]int{}
+	for _, l := range leases {
+		if l.Platform == a.Platform {
+			owners[l.TenantKey]++
+		}
+	}
+	currentExtra := owners[current.TenantKey] > 1
 	for _, candidate := range candidates {
 		if candidate.ID == a.ID || blocked[candidate.ID] {
 			continue
 		}
-		if _, occupied := byID[candidate.ID]; !occupied {
+		l, occupied := byID[candidate.ID]
+		if !occupied {
+			return true, nil
+		}
+		if l.TenantKey == s.Tenant.Key {
+			continue
+		}
+		extra := owners[l.TenantKey] > 1
+		if l.Reclaimable && ((extra && !currentExtra) || (extra == currentExtra && (l.LastActivityAt.Before(current.LastActivityAt) || (l.LastActivityAt.Equal(current.LastActivityAt) && l.AccountID < current.AccountID)))) {
 			return true, nil
 		}
 	}
+
 	return false, nil
+}
+
+// Availability is advisory metadata, never an ownership grant. Any lookup failure
+// aborts admission; only the atomic pool may change owner, epoch or inflight.
+func (r *Runtime) leaseAdmission(ctx context.Context, t Tenant, selected []Account) (leaseAdmission, error) {
+	out := leaseAdmission{Capacities: map[string]int{}, Ignore: map[string]bool{}, Expire: map[string]bool{}}
+	if len(selected) == 0 {
+		return out, nil
+	}
+	s := FromContext(ctx)
+	candidates := selected
+	if s != nil && r.PoolCandidates != nil {
+		var err error
+		candidates, err = r.PoolCandidates(ctx, selected[0].Platform, s.GroupID, s.Model)
+		if err != nil {
+			return out, ErrUnavailable
+		}
+	}
+	for _, a := range candidates {
+		out.Capacities[strconv.FormatInt(a.ID, 10)] = a.Concurrency
+	}
+	leases, err := r.Leases.Snapshot(ctx)
+	if err != nil {
+		return out, ErrUnavailable
+	}
+	ids := map[int64]bool{}
+	for _, a := range candidates {
+		ids[a.ID] = true
+	}
+	for _, a := range selected {
+		ids[a.ID] = true
+	}
+	for _, l := range leases {
+		if l.TenantKey == t.Key && l.Platform == selected[0].Platform {
+			ids[l.AccountID] = true
+		}
+	}
+	for id := range ids {
+		key := strconv.FormatInt(id, 10)
+		if r.ResolveAccount != nil {
+			a, e := r.ResolveAccount(ctx, id)
+			if e != nil {
+				return out, ErrUnavailable
+			}
+			if _, ok := out.Capacities[key]; ok {
+				out.Capacities[key] = a.Concurrency
+			}
+		}
+		blocked, e := r.AccountQuarantined(ctx, id)
+		if e != nil {
+			return out, ErrUnavailable
+		}
+		global := r.AccountSchedulable == nil || r.AccountSchedulable(ctx, id)
+		model := true
+		if s != nil && r.AccountSchedulableForModel != nil {
+			model = r.AccountSchedulableForModel(ctx, id, s.Model)
+		}
+		if blocked || !global || !model {
+			out.Ignore[key] = true
+		}
+		if blocked || !global {
+			out.Expire[key] = true
+		}
+	}
+	return out, nil
 }

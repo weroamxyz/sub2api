@@ -30,7 +30,7 @@ func ProvideGuardHTTPUpstream(cfg *config.Config, db *sql.DB, rdb *redis.Client,
 		if a == nil {
 			return guard.Account{}, errors.New("upstream account missing")
 		}
-		out := guard.Account{ID: a.ID, Name: a.Name, Platform: a.Platform, ProxyID: a.ProxyID}
+		out := guard.Account{ID: a.ID, Name: a.Name, Platform: a.Platform, Concurrency: a.Concurrency, ProxyID: a.ProxyID}
 		if a.ProxyID != nil && rt.PlatformActive(ctx, a.Platform) {
 			if proxies == nil {
 				return out, errors.New("configured proxy repository unavailable")
@@ -48,6 +48,10 @@ func ProvideGuardHTTPUpstream(cfg *config.Config, db *sql.DB, rdb *redis.Client,
 		a, e := accounts.GetByID(ctx, id)
 		return e == nil && a != nil && a.IsSchedulable()
 	}
+	rt.AccountSchedulableForModel = func(ctx context.Context, id int64, model string) bool {
+		a, err := accounts.GetByID(ctx, id)
+		return err == nil && a != nil && a.IsSchedulable() && a.IsSchedulableForModelWithContext(ctx, model)
+	}
 	rt.PoolCandidates = func(ctx context.Context, platform string, groupID *int64, model string) ([]guard.Account, error) {
 		var rows []service.Account
 		var err error
@@ -62,8 +66,8 @@ func ProvideGuardHTTPUpstream(cfg *config.Config, db *sql.DB, rdb *redis.Client,
 		out := []guard.Account{}
 		for i := range rows {
 			a := &rows[i]
-			if a.IsSchedulableForModelWithContext(ctx, model) {
-				out = append(out, guard.Account{ID: a.ID, Name: a.Name, Platform: a.Platform})
+			if a.IsSchedulable() && a.IsSchedulableForModelWithContext(ctx, model) {
+				out = append(out, guard.Account{ID: a.ID, Name: a.Name, Platform: a.Platform, Concurrency: a.Concurrency})
 			}
 		}
 		return out, nil

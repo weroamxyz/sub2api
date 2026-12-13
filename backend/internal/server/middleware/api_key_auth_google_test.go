@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -907,4 +908,55 @@ func TestApiKeyAuthWithSubscriptionGoogle_SubscriptionLimitExceededReturns429(t 
 	require.Equal(t, http.StatusTooManyRequests, resp.Error.Code)
 	require.Equal(t, "RESOURCE_EXHAUSTED", resp.Error.Status)
 	require.Contains(t, resp.Error.Message, "daily usage limit exceeded")
+}
+
+func TestGoogleGuardIngress(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, path := range []string{"/v1beta/models/gemini-test:generateContent", "/antigravity/v1beta/models/gemini-test:streamGenerateContent"} {
+		t.Run(path, func(t *testing.T) {
+			cfg := guard.DefaultConfig("google-guard-test")
+			cfg.Enabled = true
+			runtime := guard.New(cfg, guard.NewStore(nil), nil)
+			guard.SetDefault(runtime)
+			t.Cleanup(func() { guard.SetDefault(nil) })
+			runtime.ResolvePlatform = func(context.Context, *int64, string, string, string) string { return "antigravity" }
+			user := &service.User{ID: 7, Status: service.StatusActive, Concurrency: 3}
+			key := &service.APIKey{ID: 100, Key: "test-key", Name: "gateway", Status: service.StatusActive, User: user, UserID: user.ID}
+			svc := newTestAPIKeyService(fakeAPIKeyRepo{getByKey: func(context.Context, string) (*service.APIKey, error) { return key, nil }})
+			router := gin.New()
+			router.Use(APIKeyAuthWithSubscriptionGoogle(svc, nil, &config.Config{RunMode: config.RunModeSimple}))
+			var tenantKey string
+			router.POST(path, func(c *gin.Context) {
+				require.Equal(t, int64(7), c.Request.Context().Value(ctxkey.UserID))
+				scope := guard.FromContext(c.Request.Context())
+				require.NotNil(t, scope)
+				require.Equal(t, "T1", scope.Tenant.Trust)
+				require.Equal(t, "gemini-test", scope.Model)
+				for name := range c.Request.Header {
+					require.False(t, strings.HasPrefix(strings.ToLower(name), "x-sub2api-"))
+				}
+				tenantKey = scope.Tenant.Key
+				c.JSON(200, gin.H{"ok": true})
+			})
+			req := httptest.NewRequest("POST", path, strings.NewReader(`{"contents":[]}`))
+			req.Header.Set("x-goog-api-key", "test-key")
+			req.Header.Set("X-Sub2API-Tenant-ID", "A")
+			req.Header.Set("X-Sub2API-Spoof", "secret")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, 200, w.Code)
+			require.NoError(t, runtime.Store.PutControl(context.Background(), guard.Control{ID: "deny", Kind: "deny", Tenant: guard.Tenant{Key: tenantKey}, Platform: "antigravity", Status: "active"}))
+			req = httptest.NewRequest("POST", path, strings.NewReader(`{"contents":[]}`))
+			req.Header.Set("x-goog-api-key", "test-key")
+			req.Header.Set("X-Sub2API-Tenant-ID", "A")
+			w = httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, 429, w.Code)
+			require.NotEmpty(t, w.Header().Get("Retry-After"))
+			var body googleErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			require.Equal(t, 429, body.Error.Code)
+			require.Equal(t, "RESOURCE_EXHAUSTED", body.Error.Status)
+		})
+	}
 }

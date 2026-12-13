@@ -24,6 +24,7 @@ type PolicyThresholds struct {
 	TenantCap                int    `json:"tenant_cap"`
 	IdleTTLSeconds           int    `json:"idle_ttl_seconds"`
 	ReclaimIdleSeconds       int    `json:"reclaim_idle_seconds"`
+	MaxAccountsPerTenant     int    `json:"max_accounts_per_tenant"`
 }
 type PolicyRule struct {
 	RuleID         string   `json:"rule_id"`
@@ -78,22 +79,22 @@ type policyCache struct {
 type policyState struct{ cache atomic.Pointer[policyCache] }
 
 func PresetPlatformPolicy(platform, preset string) *PlatformPolicy {
-	t := PolicyThresholds{3, 600, 1800, "block", 60, 30, 90, "block", 2, 1800, 180}
+	t := PolicyThresholds{3, 600, 1800, "block", 60, 30, 90, "block", 2, 1800, 180, 1}
 	mode := "block"
 	if preset == "lenient" {
-		t = PolicyThresholds{5, 600, 900, "observe", 100, 50, 92, "block", 2, 1800, 180}
+		t = PolicyThresholds{5, 600, 900, "observe", 100, 50, 92, "block", 2, 1800, 180, 1}
 		mode = "observe"
 	}
 	if preset == "strict" {
-		t = PolicyThresholds{2, 600, 3600, "block", 30, 15, 85, "block", 1, 1800, 180}
+		t = PolicyThresholds{2, 600, 3600, "block", 30, 15, 85, "block", 1, 1800, 180, 1}
 	}
 	if platform != "anthropic" {
-		t = PolicyThresholds{5, 600, 1800, "off", 120, 60, 92, "off", 2, 1800, 180}
+		t = PolicyThresholds{5, 600, 1800, "off", 120, 60, 92, "off", 2, 1800, 180, 1}
 		if preset == "lenient" {
-			t = PolicyThresholds{10, 600, 900, "off", 200, 100, 95, "off", 3, 1800, 180}
+			t = PolicyThresholds{10, 600, 900, "off", 200, 100, 95, "off", 3, 1800, 180, 1}
 		}
 		if preset == "strict" {
-			t = PolicyThresholds{3, 600, 3600, "observe", 80, 40, 90, "observe", 1, 1800, 180}
+			t = PolicyThresholds{3, 600, 3600, "observe", 80, 40, 90, "observe", 1, 1800, 180, 1}
 		}
 		return &PlatformPolicy{Enabled: true, Preset: preset, Thresholds: t, Rules: []PolicyRule{}}
 	}
@@ -150,7 +151,7 @@ func compilePlatform(p *PlatformPolicy) (*compiledPolicy, []string) {
 		errors = append(errors, "invalid preset")
 	}
 	t := p.Thresholds
-	if t.IdleTTLSeconds < 60 || t.IdleTTLSeconds > 86400 || t.ReclaimIdleSeconds < 30 || t.ReclaimIdleSeconds > t.IdleTTLSeconds || t.DistillRefusalLimit < 1 || t.DistillRefusalLimit > 100 || t.DistillWindowSeconds < 60 || t.DistillWindowSeconds > 86400 || t.DenyTTLSeconds < 60 || t.DenyTTLSeconds > 604800 || t.TenantCap < 1 || t.TenantCap > 100 || t.SimhashBurstLimit < 1 || t.SimhashBurstLimit > 10000 || t.SimhashBurstRPM < 1 || t.SimhashBurstRPM > 10000 || t.SimhashSimilarityPercent < 1 || t.SimhashSimilarityPercent > 100 {
+	if t.MaxAccountsPerTenant < 1 || t.MaxAccountsPerTenant > 100 || t.IdleTTLSeconds < 60 || t.IdleTTLSeconds > 86400 || t.ReclaimIdleSeconds < 30 || t.ReclaimIdleSeconds > t.IdleTTLSeconds || t.DistillRefusalLimit < 1 || t.DistillRefusalLimit > 100 || t.DistillWindowSeconds < 60 || t.DistillWindowSeconds > 86400 || t.DenyTTLSeconds < 60 || t.DenyTTLSeconds > 604800 || t.TenantCap < 1 || t.TenantCap > 100 || t.SimhashBurstLimit < 1 || t.SimhashBurstLimit > 10000 || t.SimhashBurstRPM < 1 || t.SimhashBurstRPM > 10000 || t.SimhashSimilarityPercent < 1 || t.SimhashSimilarityPercent > 100 {
 		errors = append(errors, "threshold out of bounds")
 	}
 	validMode := func(s string) bool { return s == "off" || s == "observe" || s == "block" }
@@ -349,7 +350,7 @@ func (p *Policy) UnmarshalJSON(b []byte) error {
 }
 func (p *PlatformPolicy) UnmarshalJSON(b []byte) error {
 	type plain PlatformPolicy
-	v := plain{Enabled: true, Thresholds: PolicyThresholds{IdleTTLSeconds: 1800, ReclaimIdleSeconds: 180}}
+	v := plain{Enabled: true, Thresholds: PolicyThresholds{IdleTTLSeconds: 1800, ReclaimIdleSeconds: 180, MaxAccountsPerTenant: 1}}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
 	}
@@ -358,7 +359,7 @@ func (p *PlatformPolicy) UnmarshalJSON(b []byte) error {
 }
 func (p *PolicyThresholds) UnmarshalJSON(b []byte) error {
 	type plain PolicyThresholds
-	v := plain{IdleTTLSeconds: 1800, ReclaimIdleSeconds: 180}
+	v := plain{IdleTTLSeconds: 1800, ReclaimIdleSeconds: 180, MaxAccountsPerTenant: 1}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
 	}

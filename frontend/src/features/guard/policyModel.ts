@@ -4,7 +4,7 @@ export const clonePlatform = (value: PlatformPolicy): PlatformPolicy =>
     JSON.stringify({
       enabled: value.enabled ?? true,
       preset: value.preset,
-      thresholds: { ...value.thresholds, idle_ttl_seconds: value.thresholds.idle_ttl_seconds ?? 1800, reclaim_idle_seconds: value.thresholds.reclaim_idle_seconds ?? 180 },
+      thresholds: { ...value.thresholds, max_accounts_per_tenant: value.thresholds.max_accounts_per_tenant ?? 1, idle_ttl_seconds: value.thresholds.idle_ttl_seconds ?? 1800, reclaim_idle_seconds: value.thresholds.reclaim_idle_seconds ?? 180 },
       rules: value.rules
     })
   )
@@ -21,10 +21,11 @@ export function applyPreset(
         : [2, 3600, 1, 30, 15, 85]
   if (platform !== 'anthropic') {
     const [limit, ttl, cap, burst, rpm, similarity] = preset === 'lenient' ? [10,900,3,200,100,95] : preset === 'balanced' ? [5,1800,2,120,60,92] : [3,3600,1,80,40,90]
-    return {preset, enabled: next.enabled, rules: [], thresholds: {idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit: limit, distill_window_seconds:600, deny_ttl_seconds:ttl, tenant_cap:cap, simhash_burst_limit:burst, simhash_burst_rpm:rpm, simhash_similarity_percent:similarity, simhash_mode:preset === 'strict' ? 'observe' : 'off', taint_replay_mode:preset === 'strict' ? 'observe' : 'off'}}
+    return {preset, enabled: next.enabled, rules: [], thresholds: {max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit: limit, distill_window_seconds:600, deny_ttl_seconds:ttl, tenant_cap:cap, simhash_burst_limit:burst, simhash_burst_rpm:rpm, simhash_similarity_percent:similarity, simhash_mode:preset === 'strict' ? 'observe' : 'off', taint_replay_mode:preset === 'strict' ? 'observe' : 'off'}}
   }
   next.preset = preset
   Object.assign(next.thresholds, {
+    max_accounts_per_tenant: 1,
     idle_ttl_seconds: 1800,
     reclaim_idle_seconds: 180,
     distill_refusal_limit: limit,
@@ -137,7 +138,7 @@ export function parseTrustedKeyIDs(value: string): number[] {
   return normalizeTrustedKeyIDs(parts.map(Number))
 }
 export function validLeaseDurations(t: PlatformPolicy['thresholds']): boolean {
-  return Number.isInteger(t.idle_ttl_seconds) && t.idle_ttl_seconds >= 60 && t.idle_ttl_seconds <= 86400 &&
+  return Number.isInteger(t.max_accounts_per_tenant) && t.max_accounts_per_tenant >= 1 && t.max_accounts_per_tenant <= 100 && Number.isInteger(t.idle_ttl_seconds) && t.idle_ttl_seconds >= 60 && t.idle_ttl_seconds <= 86400 &&
     Number.isInteger(t.reclaim_idle_seconds) && t.reclaim_idle_seconds >= 30 && t.reclaim_idle_seconds <= t.idle_ttl_seconds
 }
 export function validActiveLeases(draft: PolicyDraft): boolean {

@@ -4,11 +4,15 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type guardFakeHTTP struct {
@@ -137,6 +141,49 @@ func TestGuardHTTPDisabledAndUnsupportedAreUnwrappedPassthrough(t *testing.T) {
 			if len(leases) != 0 {
 				t.Fatal(leases)
 			}
+		})
+	}
+}
+
+func TestGuardRedisLeaseReleasedAtEOFAndClose(t *testing.T) {
+	addr := os.Getenv("GUARD_TEST_REDIS_ADDR")
+	if addr == "" {
+		t.Skip("requires real Redis")
+	}
+	client := redis.NewClient(&redis.Options{Addr: addr, DB: 1})
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	require.NoError(t, client.Ping(ctx).Err())
+	require.NoError(t, client.Del(ctx, "guard:{leases}:accounts").Err())
+	cfg := guard.DefaultConfig("redis-release")
+	cfg.Enabled = true
+	r := guard.New(cfg, guard.NewStore(nil), nil)
+	r.Leases.Redis = client
+	a := guard.Account{ID: 9, Platform: "antigravity", Concurrency: 1}
+	r.ResolveAccount = func(context.Context, int64) (guard.Account, error) { return a, nil }
+	u := &guardUpstream{next: &guardFakeHTTP{body: "data: {}\n\n"}, guard: r}
+	for _, finish := range []string{"EOF", "Close"} {
+		t.Run(finish, func(t *testing.T) {
+			s := r.Begin(http.Header{"X-Sub2api-Tenant-Id": []string{"A"}}, []byte(`{"contents":[]}`), 1, "key", "/antigravity/v1beta/models/gemini-test:generateContent")
+			requestCtx := guard.WithScope(ctx, s)
+			req, err := http.NewRequestWithContext(requestCtx, "POST", "https://example.test", nil)
+			require.NoError(t, err)
+			resp, err := u.Do(req, "", a.ID, 1)
+			require.NoError(t, err)
+			leases, err := r.Leases.Snapshot(ctx)
+			require.NoError(t, err)
+			require.Len(t, leases, 1)
+			assert.Equal(t, 1, leases[0].Inflight)
+			if finish == "EOF" {
+				_, err = io.ReadAll(resp.Body)
+				require.NoError(t, err)
+			}
+			require.NoError(t, resp.Body.Close())
+			require.NoError(t, resp.Body.Close())
+			leases, err = r.Leases.Snapshot(ctx)
+			require.NoError(t, err)
+			require.Len(t, leases, 1)
+			assert.Zero(t, leases[0].Inflight)
 		})
 	}
 }
