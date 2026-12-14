@@ -422,3 +422,13 @@ it('refreshes fingerprint rows silently on runtime polling and clears only on pl
  expect(panel.get('[data-test="fingerprint-panel"]').text()).not.toContain(fp.sample_excerpt)
  expect(panel.get('[data-test="fingerprint-panel"] [role="status"]').exists()).toBe(true)
 })
+
+it('shows independent exclusive and shared runtime modes while retaining protection status', async () => {
+  const w = render(RuntimeGovernancePanel, { runtime: {...runtime(), guard_enabled: true, platform_enabled: {anthropic:true,openai:true,antigravity:true}, exclusive_lease: {anthropic:false,openai:false,antigravity:true}} })
+  const summary = w.get('[data-test="lease-mode-summary"]')
+  expect(summary.text()).toContain('Shared concurrency mode')
+  expect(summary.text()).toContain('Exclusive lease mode')
+  await w.setProps({platform:'openai'})
+  expect(summary.text()).toContain('Shared concurrency mode')
+  expect(summary.text()).not.toContain('Exclusive lease mode')
+})

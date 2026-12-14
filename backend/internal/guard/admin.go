@@ -191,14 +191,16 @@ func runtimeData(c *gin.Context) (gin.H, error) {
 		return nil, e
 	}
 	enabled := map[string]bool{}
+	exclusive := map[string]bool{}
 	for _, platform := range Platforms {
 		enabled[platform] = r.PlatformActive(c.Request.Context(), platform)
+		exclusive[platform] = r.ExclusiveLeaseActive(c.Request.Context(), platform)
 	}
 	p, err := r.currentPolicy(c.Request.Context())
 	if err != nil {
 		return nil, err
 	}
-	out := gin.H{"trust_all_api_keys": p.Policy.TrustAllAPIKeys, "guard_enabled": globalEnabled, "platform_enabled": enabled, "as_of": time.Now().UTC(), "lease_mode": "pressure_reclaim", "idle_ttl_seconds": int(r.Config.IdleTTL.Seconds()), "reclaim_idle_seconds": int(r.Config.ReclaimIdle.Seconds()), "leases": leases}
+	out := gin.H{"trust_all_api_keys": p.Policy.TrustAllAPIKeys, "guard_enabled": globalEnabled, "platform_enabled": enabled, "exclusive_lease": exclusive, "as_of": time.Now().UTC(), "lease_mode": "pressure_reclaim", "idle_ttl_seconds": int(r.Config.IdleTTL.Seconds()), "reclaim_idle_seconds": int(r.Config.ReclaimIdle.Seconds()), "leases": leases}
 	for _, k := range []string{"deny", "taint", "quarantine"} {
 		cs, e := r.Store.Controls(c.Request.Context(), k)
 		if e != nil {

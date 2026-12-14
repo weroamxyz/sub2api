@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -314,4 +315,91 @@ func TestGuardSchedulerProjectionRetainsProxyHealthWithoutSecrets(t *testing.T) 
 		metadata := service.GuardAccountForModel(context.Background(), &projected, "gemini-2.5-pro")
 		require.Equal(t, healthy, metadata.Availability.Global)
 	}
+}
+
+func TestGuardSharedLeaseUsesNativeRedisConcurrency(t *testing.T) {
+	addr := os.Getenv("GUARD_TEST_REDIS_ADDR")
+	if addr == "" {
+		t.Skip("set GUARD_TEST_REDIS_ADDR for native shared concurrency test")
+	}
+	client := redis.NewClient(&redis.Options{Addr: addr, DB: 11})
+	ctx := context.Background()
+	require.NoError(t, client.Ping(ctx).Err())
+	require.NoError(t, client.FlushDB(ctx).Err())
+	t.Cleanup(func() {
+		require.NoError(t, client.FlushDB(context.Background()).Err())
+		require.NoError(t, client.Close())
+	})
+	cfg := guard.DefaultConfig("shared-concurrency")
+	cfg.Enabled = true
+	store := guard.NewStore(nil)
+	policy := guard.PresetPolicy("balanced")
+	policy.Platforms["openai"].ExclusiveLease = false
+	policy.Platforms["openai"].Thresholds.TenantCap = 1
+	_, err := store.SavePolicy(ctx, policy, 1, "share native concurrency", "admin")
+	require.NoError(t, err)
+	runtime := guard.New(cfg, store, client)
+	previous := guard.Default()
+	guard.SetDefault(runtime)
+	t.Cleanup(func() { runtime.Leases.Stop(); guard.SetDefault(previous) })
+	runtime.ResolveAccount = func(context.Context, int64) (guard.Account, error) {
+		return guard.Account{ID: 41, Platform: "openai", Concurrency: 5}, nil
+	}
+	concurrency := service.NewConcurrencyService(NewConcurrencyCache(client, 15, 30))
+	var wg sync.WaitGroup
+	results := make(chan *service.AcquireResult, 3)
+	failures := make(chan error, 3)
+	for _, tenant := range []string{"alice", "bob", "charlie"} {
+		scope := runtime.Begin(http.Header{"X-Sub2api-Tenant-Id": []string{tenant}}, []byte(`{"model":"gpt","input":"Explain database indexing"}`), 1, "gateway", "/v1/responses")
+		require.Equal(t, "T1", scope.Tenant.Trust)
+		requestCtx := guard.WithScope(ctx, scope)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			result, err := concurrency.AcquireAccountSlot(requestCtx, 41, 5)
+			if err != nil {
+				failures <- err
+				return
+			}
+			results <- result
+		}()
+	}
+	wg.Wait()
+	close(failures)
+	close(results)
+	for err := range failures {
+		require.NoError(t, err)
+	}
+	require.Len(t, results, 3)
+	releases := []func(){}
+	for result := range results {
+		require.True(t, result.Acquired)
+		releases = append(releases, result.ReleaseFunc)
+	}
+	defer func() {
+		for _, release := range releases {
+			release()
+		}
+	}()
+	assert.Equal(t, int64(3), client.ZCard(ctx, "concurrency:account:41").Val())
+	assert.Zero(t, client.HLen(ctx, "guard:{leases}:accounts").Val())
+	// Shared mode still obeys the native account limit, independently of tenant_cap.
+	for range 2 {
+		scope := runtime.Begin(http.Header{"X-Sub2api-Tenant-Id": []string{"dave"}}, []byte(`{"input":"ordinary request"}`), 1, "gateway", "/v1/responses")
+		result, err := concurrency.AcquireAccountSlot(guard.WithScope(ctx, scope), 41, 5)
+		require.NoError(t, err)
+		require.True(t, result.Acquired)
+		releases = append(releases, result.ReleaseFunc)
+	}
+	scope := runtime.Begin(http.Header{}, []byte(`{"input":"ordinary request"}`), 1, "gateway", "/v1/responses")
+	result, err := concurrency.AcquireAccountSlot(guard.WithScope(ctx, scope), 41, 5)
+	require.NoError(t, err)
+	assert.False(t, result.Acquired)
+	assert.Equal(t, int64(5), client.ZCard(ctx, "concurrency:account:41").Val())
+	assert.Zero(t, client.HLen(ctx, "guard:{leases}:accounts").Val())
+	for _, release := range releases {
+		release()
+		release()
+	}
+	assert.Zero(t, client.ZCard(ctx, "concurrency:account:41").Val())
 }

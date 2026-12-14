@@ -4,6 +4,7 @@ export const clonePlatform = (value: PlatformPolicy): PlatformPolicy =>
   JSON.parse(
     JSON.stringify({
       enabled: value.enabled ?? true,
+      exclusive_lease: value.exclusive_lease ?? true,
       preset: value.preset,
       thresholds: {
         distill_refusal_limit: value.thresholds.distill_refusal_limit,
@@ -199,10 +200,12 @@ export function importPolicyPack(text: string, draft: PolicyDraft, observe: bool
       if (!['lenient','balanced','strict'].includes(String(part.preset))) throw new Error('invalid_preset')
       base = applyPreset(base, part.preset as Exclude<PolicyPreset,'custom'>, platform)
     }
-    if (!part.rules && !part.thresholds && !part.preset && part.enabled === undefined) throw new Error('invalid_pack')
+    if (!part.rules && !part.thresholds && !part.preset && part.enabled === undefined && part.exclusive_lease === undefined) throw new Error('invalid_pack')
     if (part.enabled !== undefined && typeof part.enabled !== 'boolean') throw new Error('invalid_pack')
+    if (part.exclusive_lease !== undefined && typeof part.exclusive_lease !== 'boolean') throw new Error('invalid_pack')
     const result = part.rules || part.thresholds ? importPlatformPack(JSON.stringify(part), base, observe) : base
     if (part.enabled !== undefined) result.enabled = part.enabled as boolean
+    if (part.exclusive_lease !== undefined) result.exclusive_lease = part.exclusive_lease as boolean
     return result
   }
   if (pack.platforms) {

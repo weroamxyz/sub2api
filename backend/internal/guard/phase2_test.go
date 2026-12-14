@@ -514,6 +514,12 @@ func TestPhase2ApprovalSafetyAndDedup(t *testing.T) {
 		t.Run(fmt.Sprint("postgres=", pg), func(t *testing.T) {
 			s, _ := analyzerFixture(t, pg)
 			ctx := context.Background()
+			policyBefore, err := s.LoadPolicy(ctx)
+			require.NoError(t, err)
+			policyBefore.Platforms["openai"].ExclusiveLease = false
+			policyBefore.Platforms["antigravity"].ExclusiveLease = false
+			_, err = s.SavePolicy(ctx, policyBefore, policyBefore.Version, "share native concurrency", "admin")
+			require.NoError(t, err)
 			j := AnalysisJob{ID: "job", StartedAt: time.Now()}
 			p := analyzerProposal("s")
 			c, err := candidateFromProposal(p, j, []analysisSample{{EventID: "s", Platform: "antigravity", Text: phase2Sample}}, nil)
@@ -528,6 +534,9 @@ func TestPhase2ApprovalSafetyAndDedup(t *testing.T) {
 			assert.False(t, created)
 			_, policy, err := s.ReviewCandidate(ctx, c.ID, 1, "block", "admin", "confirm narrow blocking rule")
 			require.NoError(t, err)
+			assert.False(t, policy.Platforms["openai"].ExclusiveLease)
+			assert.False(t, policy.Platforms["antigravity"].ExclusiveLease)
+			assert.True(t, policy.Platforms["anthropic"].ExclusiveLease)
 			assert.Equal(t, "block", policy.Platforms["antigravity"].Rules[len(policy.Platforms["antigravity"].Rules)-1].Mode)
 			storedCap := policy.Platforms["antigravity"].Thresholds.TenantCap
 			policy.Platforms["antigravity"].Thresholds.TenantCap = 99

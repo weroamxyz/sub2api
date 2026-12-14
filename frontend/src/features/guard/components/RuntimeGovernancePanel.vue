@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onBeforeUnmount } from 'vue'
+import { GUARD_PLATFORMS } from '../policyModel'
 import { guardAPI } from '../api'
 import { useI18n } from 'vue-i18n'
 import type { ActionTarget, Runtime, RefusalFingerprint } from '../types'
@@ -57,6 +58,11 @@ const category = (value: string) =>
           })
         }}
       </p>
+      <div class="mt-3 flex flex-wrap gap-2" data-test="lease-mode-summary">
+        <span v-for="p in GUARD_PLATFORMS.filter(p => !platform || platform === p)" :key="p" class="rounded-full bg-gray-100 px-3 py-1 text-xs dark:bg-dark-700">
+          {{ t(`admin.guard.policy.${p}`) }} · {{ t(`admin.guard.policy.${runtime.platform_enabled?.[p] === false || runtime.guard_enabled === false ? 'bypass' : runtime.exclusive_lease?.[p] === false ? 'sharedMode' : 'exclusiveMode'}`) }}
+        </span>
+      </div>
       <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
         {{ t('admin.guard.runtime.liveHint') }} · {{ formatTime(runtime.as_of, locale) }}
       </p>

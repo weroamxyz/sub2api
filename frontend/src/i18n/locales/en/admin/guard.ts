@@ -128,6 +128,12 @@ export default {
       job_skipped: "No eligible samples; analysis skipped.",
     },
     policy: {
+      exclusiveLease: 'Exclusive Account Lease',
+      exclusiveLeaseHint: 'On: lease each account to one tenant at a time, suitable for personal OAuth subscriptions. Off: share account concurrency across tenants while keeping content rules, refusal fingerprints, tenant freezes, account quarantine and proxy checks active.',
+      exclusiveMode: 'Exclusive lease mode',
+      sharedMode: 'Shared concurrency mode',
+      sharedThresholdHint: 'Inactive in shared mode. This value is saved for switching back.',
+
       offlineAdvanced: "Advanced: offline sample export and rule import",
       approvalDraftPreserved: "The approved rule is live. Your unsaved policy draft was preserved; reload the latest policy before saving.",
       approvalLoaded: "The approved rule is live and the latest policy has been loaded.",
@@ -152,7 +158,7 @@ export default {
     enabled: "Enabled",
     bypass: "Off · original passthrough",
     globalSwitchHint: "After disabling and saving, all platforms immediately return to the original routing and scheduling behavior. No service restart is required.",
-    platformSwitch: "Enable Guard and sticky leases for this platform",
+    platformSwitch: "Enable protection for this platform",
     platformSwitchHint: "After disabling and saving, only this platform returns to original forwarding and account selection. The other two platforms remain independent; accounts on other platforms always use passthrough.",
     disabledDraft: "Guard is disabled for this platform (passthrough mode). Save to apply; the configuration below is retained but inactive.",
     idle_ttl_seconds: "Idle sticky lease (seconds, default 1800 = 30 minutes)",

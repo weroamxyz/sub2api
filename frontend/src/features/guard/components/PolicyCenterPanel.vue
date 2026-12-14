@@ -514,6 +514,16 @@ function remove(rule: PolicyRule) {
             </div>
             <p v-if="!draft.enabled || !fullDraft.enabled" role="status" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ tr('disabledDraft') }}</p>
           </section>
+          <section class="card p-5" data-test="exclusive-lease-card">
+            <div class="flex items-center justify-between gap-4">
+              <div class="min-w-0 space-y-2">
+                <h3 class="font-semibold">{{ tr('exclusiveLease') }}</h3>
+                <p class="text-sm text-gray-500 dark:text-gray-400">{{ tr('exclusiveLeaseHint') }}</p>
+                <p role="status" class="text-sm font-medium">{{ tr(draft.exclusive_lease ? 'exclusiveMode' : 'sharedMode') }}</p>
+              </div>
+              <Toggle v-model="draft.exclusive_lease" :disabled="busy || conflict" :aria-label="tr('exclusiveLease')" data-test="exclusive-lease-switch" />
+            </div>
+          </section>
           <fieldset :disabled="busy || conflict" class="space-y-5">
             <section class="card p-5" :class="{ 'opacity-60': !draft.enabled || !fullDraft.enabled }">
               <h2 class="text-lg font-semibold">{{ tr('presets') }}</h2>
@@ -547,7 +557,9 @@ function remove(rule: PolicyRule) {
                       class="input mt-1 w-full"
                       :aria-label="tr(key)"
                       @input="custom"
-                  /></label>
+                  />
+                    <span v-if="!draft.exclusive_lease && ['tenant_cap', 'max_accounts_per_tenant', 'idle_ttl_seconds', 'reclaim_idle_seconds'].includes(key)" class="mt-1 block text-xs text-amber-700 dark:text-amber-300" data-test="shared-threshold-hint">{{ tr('sharedThresholdHint') }}</span>
+                  </label>
                   <label class="text-sm"
                     >{{ tr('simhash_mode')
                     }}<select

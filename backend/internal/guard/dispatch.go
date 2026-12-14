@@ -35,6 +35,17 @@ func (r *Runtime) Dispatch(ctx context.Context, a Account) (func(), error) {
 		s.noReplay.Store(true)
 		return nil, &DeniedError{"account_quarantined", 503, 30}
 	}
+	if !r.ExclusiveLeaseActive(ctx, a.Platform) {
+		available, err := r.accountSchedulable(ctx, a, s.Model)
+		s.busy.Store(false)
+		if err != nil {
+			return nil, err
+		}
+		if !available {
+			return nil, &DeniedError{"account_unavailable", 503, 5}
+		}
+		return func() {}, nil
+	}
 	ticket, err := r.Leases.Acquire(ctx, s.Tenant, []Account{a})
 	if err != nil {
 		s.busy.Store(errors.Is(err, ErrBusy))
@@ -93,6 +104,26 @@ func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
 	if s.noReplay.Load() {
 		s.busy.Store(false)
 		return nil, false, &DeniedError{"no_replay", 400, 0}
+	}
+	if !r.ExclusiveLeaseActive(ctx, a.Platform) {
+		s.busy.Store(false)
+		blocked, err := r.AccountQuarantined(ctx, id)
+		if err != nil {
+			return nil, false, ErrUnavailable
+		}
+		if blocked {
+			s.setSkipped(id, true)
+			return nil, false, nil
+		}
+		available, err := r.accountSchedulable(ctx, a, s.Model)
+		if err != nil {
+			return nil, false, err
+		}
+		if !available {
+			s.setSkipped(id, true)
+			return nil, false, nil
+		}
+		return func() {}, true, nil
 	}
 	admission, err := r.leaseAdmission(ctx, s.Tenant, []Account{a})
 	if err != nil {
@@ -158,6 +189,9 @@ func (r *Runtime) BeforeHTTP(ctx context.Context, a Account, proxyURL string) (f
 		}
 		return func() {}, nil
 	}
+	if s := FromContext(ctx); s != nil {
+		s.setPlatform(a.Platform)
+	}
 	if err := ValidateProxy(a.ProxyID != nil, proxyURL); err != nil {
 		if s := FromContext(ctx); s != nil {
 			s.noReplay.Store(true)
@@ -197,7 +231,7 @@ func (r *Runtime) BeforeHTTP(ctx context.Context, a Account, proxyURL string) (f
 }
 func Busy(ctx context.Context) bool {
 	s := FromContext(ctx)
-	return s != nil && s.runtime.PlatformActive(ctx, s.platform()) && s.busy.Load()
+	return s != nil && s.runtime.ExclusiveLeaseActive(ctx, s.platform()) && s.busy.Load()
 }
 func (r *Runtime) LeaseBlocked(ctx context.Context, err error, accounts ...Account) {
 	s := FromContext(ctx)
@@ -451,4 +485,29 @@ func ReleaseRequest(ctx context.Context) {
 			release()
 		}()
 	}
+}
+
+// accountSchedulable checks loaded scheduler metadata first and fails closed on
+// fallback lookup errors. Shared mode must not bypass disabled or throttled accounts.
+func (r *Runtime) accountSchedulable(ctx context.Context, a Account, model string) (bool, error) {
+	if a.Availability != nil {
+		return a.Availability.Global && a.Availability.Model, nil
+	}
+	if r.AccountSchedulable != nil {
+		ok, err := r.AccountSchedulable(ctx, a.ID)
+		if err != nil {
+			return false, ErrUnavailable
+		}
+		if !ok {
+			return false, nil
+		}
+	}
+	if r.AccountSchedulableForModel != nil {
+		ok, err := r.AccountSchedulableForModel(ctx, a.ID, model)
+		if err != nil {
+			return false, ErrUnavailable
+		}
+		return ok, nil
+	}
+	return true, nil
 }

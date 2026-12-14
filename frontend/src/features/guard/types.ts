@@ -232,6 +232,7 @@ export interface Runtime {
   trust_all_api_keys?: boolean
   guard_enabled?: boolean
   platform_enabled?: Record<Platform, boolean>
+  exclusive_lease?: Record<Platform, boolean>
   as_of: string
   lease_mode: string
   idle_ttl_seconds: number

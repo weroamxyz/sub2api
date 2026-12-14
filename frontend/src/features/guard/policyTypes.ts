@@ -30,6 +30,7 @@ export interface PolicyRule {
 }
 export interface PlatformPolicy {
   enabled: boolean
+  exclusive_lease: boolean
   preset: PolicyPreset
   thresholds: PolicyThresholds
   rules: PolicyRule[]

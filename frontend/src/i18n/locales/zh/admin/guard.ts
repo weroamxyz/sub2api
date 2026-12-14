@@ -127,6 +127,12 @@ export default {
       job_skipped: "无符合条件的样本，已跳过分析。",
     },
     policy: {
+      exclusiveLease: '单租户独占账号租约',
+      exclusiveLeaseHint: '开启后，一个账号同时仅租给一个租户，适合个人 OAuth 订阅号。关闭后，多租户可共享账号并发，内容规则、拒答指纹、违规冻结、账号隔离与代理校验仍然生效。',
+      exclusiveMode: '独占租约模式',
+      sharedMode: '共享并发模式',
+      sharedThresholdHint: '共享模式下不生效，数值会保留以便随时切回。',
+
       offlineAdvanced: "高级：离线样本导出与规则导入",
       approvalDraftPreserved: "审批规则已生效，未保存的策略草稿已保留；请重新加载最新策略后再保存。",
       approvalLoaded: "审批规则已生效，已加载最新策略。",
@@ -151,7 +157,7 @@ export default {
     enabled: "已启用",
     bypass: "已关闭·原版直通",
     globalSwitchHint: "关闭并保存后，所有平台立即退回未开启风控前的原版直通调度逻辑，无需重启服务。",
-    platformSwitch: "启用当前平台风控与粘性租约",
+    platformSwitch: "启用当前平台风控保护",
     platformSwitchHint: "关闭并保存后，仅该平台退回原版直通转发与选号，完全不影响其余两个平台；非此三类的其他平台账户默认始终直通。",
     disabledDraft: "当前平台已关闭风控（直通模式），保存后生效；下方保留的规则配置暂不执行。",
     idle_ttl_seconds: "空闲粘性时长（秒，默认 1800 = 30分钟）",

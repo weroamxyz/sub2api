@@ -40,10 +40,11 @@ type PolicyRule struct {
 	Description    string   `json:"description"`
 }
 type PlatformPolicy struct {
-	Enabled    bool             `json:"enabled"`
-	Preset     string           `json:"preset"`
-	Thresholds PolicyThresholds `json:"thresholds"`
-	Rules      []PolicyRule     `json:"rules"`
+	Enabled        bool             `json:"enabled"`
+	ExclusiveLease bool             `json:"exclusive_lease"`
+	Preset         string           `json:"preset"`
+	Thresholds     PolicyThresholds `json:"thresholds"`
+	Rules          []PolicyRule     `json:"rules"`
 }
 type Policy struct {
 	TrustAllAPIKeys   bool                       `json:"trust_all_api_keys"`
@@ -94,9 +95,9 @@ func PresetPlatformPolicy(platform, preset string) *PlatformPolicy {
 		if preset == "strict" {
 			t = PolicyThresholds{3, 600, 3600, "observe", 80, 40, 90, "observe", 1, 1800, 180, 1}
 		}
-		return &PlatformPolicy{Enabled: true, Preset: preset, Thresholds: t, Rules: builtinRules(platform, preset)}
+		return &PlatformPolicy{Enabled: true, ExclusiveLease: true, Preset: preset, Thresholds: t, Rules: builtinRules(platform, preset)}
 	}
-	return &PlatformPolicy{Enabled: true, Preset: preset, Thresholds: t, Rules: builtinRules(platform, preset)}
+	return &PlatformPolicy{Enabled: true, ExclusiveLease: true, Preset: preset, Thresholds: t, Rules: builtinRules(platform, preset)}
 }
 func PresetPolicy(preset string) Policy {
 	p := Policy{Enabled: true, TrustAllAPIKeys: true, TrustedAPIKeyIDs: []int64{}, Version: 1, UpdatedAt: time.Unix(0, 0).UTC(), UpdatedBy: "system", Platforms: map[string]*PlatformPolicy{}, BenignCorpusCount: len(benignCorpus)}
@@ -359,7 +360,7 @@ func (p *Policy) UnmarshalJSON(b []byte) error {
 }
 func (p *PlatformPolicy) UnmarshalJSON(b []byte) error {
 	type plain PlatformPolicy
-	v := plain{Enabled: true, Thresholds: PolicyThresholds{IdleTTLSeconds: 1800, ReclaimIdleSeconds: 180, MaxAccountsPerTenant: 1}}
+	v := plain{Enabled: true, ExclusiveLease: true, Thresholds: PolicyThresholds{IdleTTLSeconds: 1800, ReclaimIdleSeconds: 180, MaxAccountsPerTenant: 1}}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
 	}
@@ -406,4 +407,15 @@ func (r *Runtime) PlatformActive(ctx context.Context, platform string) bool {
 	}
 	pp := c.Policy.Platforms[platform]
 	return pp != nil && pp.Enabled
+}
+
+// ExclusiveLeaseActive controls account ownership only. Content and egress
+// protections continue to use PlatformActive in shared concurrency mode.
+func (r *Runtime) ExclusiveLeaseActive(ctx context.Context, platform string) bool {
+	c := r.activePolicy(ctx)
+	if c == nil || !c.Policy.Enabled {
+		return false
+	}
+	pp := c.Policy.Platforms[platform]
+	return pp != nil && pp.Enabled && pp.ExclusiveLease
 }

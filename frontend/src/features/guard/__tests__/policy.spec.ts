@@ -31,6 +31,7 @@ const rule = (builtin = true): PolicyRule => builtin ? ({...definitions[0], mode
 function platformPolicy(): PlatformPolicy {
   return {
     enabled: true,
+    exclusive_lease: true,
     preset: 'balanced',
     thresholds: {
       distill_refusal_limit: 3,
@@ -337,7 +338,7 @@ it('preserves independent platform drafts and sample buffers on switching', asyn
 it('uses all platform preset numbers and curated rules exactly', () => {
  for (const platform of ['openai','antigravity'] as const) {
   for (const [preset,limit,ttl,mode,burst,rpm,similarity,cap] of [['lenient',10,900,'off',200,100,95,3],['balanced',5,1800,'off',120,60,92,2],['strict',3,3600,'observe',80,40,90,1]] as const) {
-   expect(applyPreset(platformPolicy(),preset,platform)).toEqual({preset,enabled:true,rules:definitions,thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit:limit,distill_window_seconds:600,deny_ttl_seconds:ttl,simhash_mode:mode,simhash_burst_limit:burst,simhash_burst_rpm:rpm,simhash_similarity_percent:similarity,taint_replay_mode:mode,tenant_cap:cap}})
+   expect(applyPreset(platformPolicy(),preset,platform)).toEqual({preset,enabled:true,exclusive_lease:true,rules:definitions,thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit:limit,distill_window_seconds:600,deny_ttl_seconds:ttl,simhash_mode:mode,simhash_burst_limit:burst,simhash_burst_rpm:rpm,simhash_similarity_percent:similarity,taint_replay_mode:mode,tenant_cap:cap}})
   }
  }
 })
@@ -763,4 +764,36 @@ it.each(['save', 'reload'] as const)('clears the candidate approval notice after
 it('keeps AI analysis outside the platform policy editor', async () => {
  const w = await render()
  expect(w.find('[data-test=analyzer-panel]').exists()).toBe(false)
+})
+
+it('defaults legacy exclusive lease flags and preserves explicit shared mode across presets and imports', () => {
+  const doc = policy()
+  const legacy = structuredClone(doc)
+  delete (legacy.platforms.openai as Partial<PlatformPolicy>).exclusive_lease
+  expect(cloneDraft(legacy).platforms.openai.exclusive_lease).toBe(true)
+  const draft = cloneDraft(doc)
+  draft.platforms.openai.exclusive_lease = false
+  for (const preset of ['lenient', 'balanced', 'strict'] as const) {
+    expect(applyPreset(draft.platforms.openai, preset, 'openai').exclusive_lease).toBe(false)
+  }
+  expect(cloneDraft(draft).platforms.openai.exclusive_lease).toBe(false)
+  expect(draft.platforms.antigravity.exclusive_lease).toBe(true)
+  expect(canSaveShutdown(draft, cloneDraft(doc))).toBe(false)
+  const imported = importPolicyPack(JSON.stringify({platforms: {openai: {exclusive_lease: false}}}), cloneDraft(doc), true)
+  expect(imported.platforms.openai.exclusive_lease).toBe(false)
+  expect(() => importPolicyPack(JSON.stringify({platforms: {openai: {exclusive_lease: 'false'}}}), cloneDraft(doc), true)).toThrow('invalid_pack')
+})
+
+it('shows shared-mode threshold hints and retains the mode through presets without saving', async () => {
+  const w = await render()
+  await w.get('#guard-platform-tab-openai').trigger('click')
+  await w.get('[data-test="exclusive-lease-switch"]').trigger('click')
+  expect(w.findAll('[data-test="shared-threshold-hint"]')).toHaveLength(4)
+  expect(w.get('[data-test="exclusive-lease-card"]').text()).toContain('Shared concurrency mode')
+  expect(api.save).not.toHaveBeenCalled()
+  await choosePreset(w, 'Strict')
+  expect(w.get('[data-test="exclusive-lease-switch"]').attributes('aria-checked')).toBe('false')
+  await w.get('#guard-platform-tab-antigravity').trigger('click')
+  expect(w.get('[data-test="exclusive-lease-switch"]').attributes('aria-checked')).toBe('true')
+  expect(w.findAll('[data-test="shared-threshold-hint"]')).toHaveLength(0)
 })
