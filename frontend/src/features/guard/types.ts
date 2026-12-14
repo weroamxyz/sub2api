@@ -241,7 +241,7 @@ export interface Runtime {
   taints: Taint[]
   quarantines: AccountQuarantine[]
 }
-export type ActionKind = 'deny' | 'taint' | 'quarantine' | 'fingerprint_block' | 'fingerprint_dismiss' | 'candidate_observe' | 'candidate_block' | 'candidate_reject'
+export type ActionKind = 'lease' | 'deny' | 'taint' | 'quarantine' | 'fingerprint_block' | 'fingerprint_dismiss' | 'candidate_observe' | 'candidate_block' | 'candidate_reject'
 export interface ActionTarget {
   kind: ActionKind
   id: string
@@ -253,14 +253,16 @@ export interface ActionPayload {
   expected_version: number
 }
 export interface ActionResult {
+  released?: boolean
+  account_id?: number
   candidate_id?: string
   policy_version?: number
  fingerprint_id?: string
   deny_id?: string
   taint_id?: string
   quarantine_id?: string
-  status: string
-  version: number
+  status?: string
+  version?: number
   account_schedulable?: boolean
 }
 

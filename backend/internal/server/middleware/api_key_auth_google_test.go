@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -1069,4 +1071,95 @@ func TestGoogleAuthEarlyReturnsStripInternalHeaders(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Scope cleanup covers the gap between account selection and the handler's
+// release wrapper. Canceling a wait child must not release the forwarding slot.
+func TestAuthenticatedRequestReleasesBothSlotsOnExit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, google := range []bool{false, true} {
+		for _, exit := range []string{"return", "cancel", "panic"} {
+			t.Run(fmt.Sprintf("google=%t/%s", google, exit), func(t *testing.T) {
+				cfg := guard.DefaultConfig("scope-release")
+				cfg.Enabled = true
+				runtime := guard.New(cfg, guard.NewStore(nil), nil)
+				guard.SetDefault(runtime)
+				t.Cleanup(func() { guard.SetDefault(nil); runtime.Leases.Stop() })
+				platform, path := "openai", "/v1/responses"
+				if google {
+					platform, path = "antigravity", "/antigravity/v1beta/models/gemini:generateContent"
+				}
+				runtime.ResolvePlatform = func(context.Context, *int64, string, string, string) string { return platform }
+				runtime.ResolveAccount = func(context.Context, int64) (guard.Account, error) {
+					return guard.Account{ID: 41, Platform: platform, Concurrency: 2}, nil
+				}
+				user := &service.User{ID: 7, Status: service.StatusActive, Concurrency: 3}
+				key := &service.APIKey{ID: 100, Key: "test-key", Name: "gateway", Status: service.StatusActive, User: user, UserID: user.ID}
+				svc := newTestAPIKeyService(fakeAPIKeyRepo{getByKey: func(context.Context, string) (*service.APIKey, error) { return key, nil }})
+				cache := &requestReleaseCache{}
+				concurrency := service.NewConcurrencyService(cache)
+				router := gin.New()
+				router.Use(gin.RecoveryWithWriter(io.Discard))
+				authConfig := &config.Config{RunMode: config.RunModeSimple}
+				if google {
+					router.Use(APIKeyAuthWithSubscriptionGoogle(svc, nil, authConfig))
+				} else {
+					router.Use(apiKeyAuthWithSubscription(svc, nil, authConfig))
+				}
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				var release func()
+				router.POST(path, func(c *gin.Context) {
+					waitCtx, done := context.WithCancel(c.Request.Context())
+					result, err := concurrency.AcquireAccountSlot(waitCtx, 41, 2)
+					require.NoError(t, err)
+					require.True(t, result.Acquired)
+					release = result.ReleaseFunc
+					done()
+					leases, err := runtime.Leases.Snapshot(context.Background())
+					require.NoError(t, err)
+					require.Len(t, leases, 1)
+					require.Equal(t, 1, leases[0].Inflight)
+					require.Zero(t, cache.released.Load())
+					if exit == "panic" {
+						panic("upstream forwarding failed")
+					}
+					if exit == "cancel" {
+						cancel()
+					}
+					c.Status(http.StatusNoContent)
+				})
+				req := httptest.NewRequest("POST", path, strings.NewReader(`{"model":"gpt","input":"ordinary request"}`)).WithContext(ctx)
+				req.Header.Set("Authorization", "Bearer test-key")
+				req.Header.Set("X-Sub2API-Tenant-ID", "alice")
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, req)
+				if exit == "panic" {
+					require.Equal(t, 500, w.Code)
+				} else {
+					require.Equal(t, 204, w.Code)
+				}
+				leases, err := runtime.Leases.Snapshot(context.Background())
+				require.NoError(t, err)
+				require.Len(t, leases, 1)
+				require.Zero(t, leases[0].Inflight)
+				require.Equal(t, int32(1), cache.released.Load())
+				release()
+				require.Equal(t, int32(1), cache.released.Load())
+			})
+		}
+	}
+}
+
+type requestReleaseCache struct {
+	service.ConcurrencyCache
+	released atomic.Int32
+}
+
+func (*requestReleaseCache) AcquireAccountSlot(context.Context, int64, int, string) (bool, error) {
+	return true, nil
+}
+func (c *requestReleaseCache) ReleaseAccountSlot(context.Context, int64, string) error {
+	c.released.Add(1)
+	return nil
 }

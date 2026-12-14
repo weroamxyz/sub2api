@@ -1861,5 +1861,17 @@
   "version_conflict": {
     "code": 409,
     "message": "control version conflict; refresh before retry"
+  },
+  "release_lease": {
+    "code": 0,
+    "message": "success",
+    "data": {
+      "released": true,
+      "account_id": 8
+    }
+  },
+  "missing_lease": {
+    "code": 404,
+    "message": "guard record not found"
   }
 }

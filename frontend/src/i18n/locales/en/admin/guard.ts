@@ -333,6 +333,7 @@ export default {
       quarantine_account: 'Quarantine account',
     },
     actions: {
+      lease: 'Release lease',
       candidate_observe: "Approve candidate as observation",
       candidate_block: "Approve candidate as blocking",
       candidate_reject: "Reject candidate rule",
@@ -354,6 +355,8 @@ export default {
       trigger_rate: 'Trigger rate',
     },
     runtime: {
+      staleInflight: 'Long-running inflight — check activity',
+      releaseHint: 'Releasing a lease permits reassignment. Active requests may still be running; confirm their status before proceeding.',
       title: 'Live governance state',
       ttls: 'Idle lease: {idle}s · pressure reclaim: {reclaim}s',
       liveHint:
@@ -370,6 +373,7 @@ export default {
       active_account_quarantines: 'Quarantined accounts',
     },
     fields: {
+      actions: 'Actions',
       platform: 'Platform',
       stage: 'Stage',
       category: 'Risk category',

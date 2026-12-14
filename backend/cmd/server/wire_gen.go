@@ -124,7 +124,8 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	openAI403CounterCache := repository.NewOpenAI403CounterCache(redisClient)
 	geminiTokenCache := repository.NewGeminiTokenCache(redisClient)
 	compositeTokenCacheInvalidator := service.NewCompositeTokenCacheInvalidator(geminiTokenCache)
-	httpUpstream := repository.ProvideGuardHTTPUpstream(configConfig, db, redisClient, accountRepository, proxyRepository, groupRepository, repository.NewCompositeModelRouteRepository(client))
+	compositeModelRouteRepository := repository.NewCompositeModelRouteRepository(client)
+	httpUpstream := repository.ProvideGuardHTTPUpstream(configConfig, db, redisClient, accountRepository, proxyRepository, groupRepository, compositeModelRouteRepository)
 	leaderLockCache := repository.NewLeaderLockCache(redisClient)
 	ollamaCloudUsageService := service.ProvideOllamaCloudUsageService(accountRepository, httpUpstream, settingService, secretEncryptor, configConfig, leaderLockCache, db)
 	rateLimitService := service.ProvideRateLimitService(accountRepository, usageLogRepository, configConfig, geminiQuotaService, tempUnschedCache, timeoutCounterCache, openAI403CounterCache, settingService, compositeTokenCacheInvalidator, ollamaCloudUsageService)
@@ -149,7 +150,6 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	channelCachePubSub := repository.NewChannelCache(redisClient)
 	channelService := service.NewChannelService(channelRepository, groupRepository, apiKeyAuthCacheInvalidator, pricingService, channelCachePubSub)
 	modelPricingResolver := service.NewModelPricingResolver(channelService, billingService)
-	compositeModelRouteRepository := repository.NewCompositeModelRouteRepository(client)
 	compositeRouteResolver := service.NewCompositeRouteResolver(compositeModelRouteRepository)
 	notificationEmailService := service.NewNotificationEmailService(settingRepository, emailService)
 	balanceNotifyService := service.ProvideBalanceNotifyService(emailService, settingRepository, accountRepository, notificationEmailService)
@@ -463,6 +463,12 @@ func provideCleanup(
 		}
 
 		parallelSteps := []cleanupStep{
+			{"GuardLeases", func() error {
+				if rt := guard.Default(); rt != nil {
+					rt.Leases.Stop()
+				}
+				return nil
+			}},
 			{"GuardAnalyzer", func() error {
 				if rt := guard.Default(); rt != nil && rt.Analyzer != nil {
 					rt.Analyzer.Stop()

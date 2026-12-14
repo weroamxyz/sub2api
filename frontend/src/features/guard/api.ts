@@ -36,6 +36,9 @@ export async function applyGovernanceAction(
   id: string,
   payload: ActionPayload
 ): Promise<ActionResult> {
+  if (kind === 'lease') {
+    return (await apiClient.post<ActionResult>(`${basePath}/leases/${encodeURIComponent(id)}/release`, { reason: payload.reason })).data
+  }
   if (kind === 'candidate_observe' || kind === 'candidate_block' || kind === 'candidate_reject') {
     const reject = kind === 'candidate_reject'
     const result = (await apiClient.post<{candidate: {candidate_id: string; status: string; version: number}; policy_version: number}>(

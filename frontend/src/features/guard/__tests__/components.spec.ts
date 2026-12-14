@@ -141,6 +141,33 @@ describe('Live governance', () => {
     expect(wrapper.text()).toContain('user:101')
     expect(wrapper.text()).not.toContain('Terms signal')
   })
+  it('warns about old inflight and opens the reason-gated lease release action', async () => {
+    const data = runtime()
+    data.leases[0].last_activity_at = new Date(Date.parse(data.as_of) - 11 * 60_000).toISOString()
+    data.leases[0].inflight = 1
+    const wrapper = render(RuntimeGovernancePanel, { runtime: data })
+    expect(wrapper.get('[data-test="stale-inflight"]').text()).toContain('Long-running inflight')
+    await wrapper.get('[data-test="release-lease"]').trigger('click')
+    const target = { kind: 'lease', id: '8', version: 0, label: 'Account 8' }
+    expect(wrapper.emitted('action')).toEqual([[target]])
+    const dialog = render(GovernanceActionDialog, { target })
+    await flushPromises()
+    expect(document.body.textContent).toContain('Active requests may still be running')
+    expect(document.querySelector<HTMLButtonElement>('[data-test="confirm-action"]')!.disabled).toBe(true)
+    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain('v0')
+    const textarea = document.querySelector('textarea')!
+    textarea.value = 'review interrupted stream'
+    textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    api.applyGovernanceAction.mockResolvedValue({ released: true, account_id: 8 })
+    document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(api.applyGovernanceAction).toHaveBeenCalledWith('lease', '8', { reason: 'review interrupted stream', expected_version: 0 })
+    expect(dialog.emitted('completed')).toEqual([[{ released: true, account_id: 8 }]])
+    data.leases[0].inflight = 0
+    await wrapper.setProps({ runtime: { ...data } })
+    expect(wrapper.find('[data-test="stale-inflight"]').exists()).toBe(false)
+  })
   it('requires a reason and posts the reviewed version', async () => {
     const wrapper = render(GovernanceActionDialog, {
       target: { kind: 'deny', id: 'deny-1', version: 4, label: 'ace' },

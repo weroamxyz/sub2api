@@ -37,6 +37,8 @@ type Scope struct {
 	waitUntil                 time.Time
 	noReplay                  atomic.Bool
 	busy                      atomic.Bool
+	releases                  map[string]func()
+	closed                    bool
 	active                    map[int64]int
 	eligible                  []Account
 	hasEligible               bool

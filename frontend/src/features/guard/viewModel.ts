@@ -144,6 +144,10 @@ export function trendDatasets(buckets: TrendBucket[], label: (category: string) 
   }))
 }
 export function resolveAction(runtime: Runtime, kind: ActionKind, id: string): ActionTarget | null {
+  if (kind === 'lease') {
+    const item = runtime.leases.find((item) => String(item.account_id) === id)
+    return item ? { kind, id, version: 0, label: item.account_name || String(item.account_id) } : null
+  }
   if (kind === 'deny') {
     const item = runtime.denies.find((item) => item.deny_id === id && item.status === 'active')
     return item ? { kind, id, version: item.version, label: item.tenant_label || item.tenant_key } : null

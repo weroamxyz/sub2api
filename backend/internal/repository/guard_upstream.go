@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -107,6 +108,11 @@ func ProvideGuardHTTPUpstream(cfg *config.Config, db *sql.DB, rdb *redis.Client,
 		cfg.DingTalk.RedirectURL, cfg.GitHubOAuth.RedirectURL, cfg.GoogleOAuth.RedirectURL,
 	}
 	rt.Analyzer = guard.NewAnalyzer(rt.Store, []byte(cfg.JWT.Secret), append(selfURLs, cfg.WebAuthn.RPOrigins...), cfg.Server.TrustedProxies...)
+	startCtx, startCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := rt.Leases.Start(startCtx); err != nil {
+		slog.Warn("guard lease lifecycle starting unavailable")
+	}
+	startCancel()
 	rt.Analyzer.Start()
 	guard.SetDefault(rt)
 	// Lifecycle matches the server process. Retention never touches usage logs.

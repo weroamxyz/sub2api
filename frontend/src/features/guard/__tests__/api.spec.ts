@@ -71,6 +71,12 @@ describe('Guard REST contract', () => {
       expect(client.post).toHaveBeenCalledWith(`/admin/guard/${resource}/id%2F1/${action}`, payload)
     }
   )
+  it('releases a lease with a reason and no unrelated optimistic version', async () => {
+    const result = { released: true, account_id: 8 }
+    client.post.mockResolvedValue({ data: result })
+    expect(await api.applyGovernanceAction('lease', '8', { reason: 'review interrupted stream', expected_version: 0 })).toBe(result)
+    expect(client.post).toHaveBeenCalledWith('/admin/guard/leases/8/release', { reason: 'review interrupted stream' })
+  })
   it('passes bounded fingerprint filters and paging without exposing tenant identities', async () => {
     const signal = new AbortController().signal
     const data = {items:[],limit:20,offset:40}

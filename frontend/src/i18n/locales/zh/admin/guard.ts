@@ -329,6 +329,7 @@ export default {
       quarantine_account: '隔离账号',
     },
     actions: {
+      lease: '释放租约',
       candidate_observe: "审批候选为观察",
       candidate_block: "审批候选为拦截",
       candidate_reject: "驳回候选规则",
@@ -350,6 +351,8 @@ export default {
       trigger_rate: '触发率',
     },
     runtime: {
+      staleInflight: '在途时间较长，请核查活动状态',
+      releaseHint: '释放租约后账号可被重新分配。现有请求可能仍在运行，请核查后再操作。',
       title: '实时治理状态',
       ttls: '空闲租约：{idle} 秒 · 压力回收：{reclaim} 秒',
       liveHint:
@@ -366,6 +369,7 @@ export default {
       active_account_quarantines: '隔离账号',
     },
     fields: {
+      actions: '操作',
       platform: '平台',
       stage: '阶段',
       category: '风险分类',

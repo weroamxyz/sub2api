@@ -179,6 +179,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		if !guard.Ingress(c, apiKey.ID, apiKey.Name, apiKey.GroupID) {
 			return
 		}
+		defer guard.ReleaseRequest(c.Request.Context())
 		billingInfoRequest := c.Request.URL.Path == "/v1/sub2api/billing"
 		// Async image task polling only reads data that already belongs to the
 		// authenticated key and must remain available after the completed

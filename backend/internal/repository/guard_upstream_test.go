@@ -244,7 +244,7 @@ func TestGuardPoolCandidatesHonorsSimpleModeGroupIsolation(t *testing.T) {
 			repo := &guardAdmissionAccounts{}
 			upstream, ok := ProvideGuardHTTPUpstream(cfg, nil, nil, repo, nil, nil, nil).(*guardUpstream)
 			require.True(t, ok)
-			t.Cleanup(func() { guard.SetDefault(nil) })
+			t.Cleanup(func() { upstream.guard.Leases.Stop(); guard.SetDefault(nil) })
 			_, err := upstream.guard.PoolCandidates(context.Background(), "antigravity", nil, "gemini-test")
 			require.NoError(t, err)
 			if shared {
@@ -269,7 +269,7 @@ func TestGuardUpstreamLoadedPoolAndMissingOwnedMetadata(t *testing.T) {
 	require.True(t, ok)
 	r := upstream.guard
 	r.Config.Enabled = true
-	t.Cleanup(func() { guard.SetDefault(nil) })
+	t.Cleanup(func() { r.Leases.Stop(); guard.SetDefault(nil) })
 	pool, err := r.PoolCandidates(ctx, "antigravity", nil, "gemini-2.5-pro")
 	require.NoError(t, err)
 	require.Len(t, pool, 3)

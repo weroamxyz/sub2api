@@ -38,6 +38,9 @@ onBeforeUnmount(() => fingerprintRequest?.abort())
 function fingerprintAction(fp: RefusalFingerprint, kind: 'fingerprint_block' | 'fingerprint_dismiss') {
  emit('action', {kind, id:fp.fingerprint_id, version:fp.version, label:fp.sample_excerpt})
 }
+function staleInflight(lastActivity: string, inflight: number) {
+  return inflight > 0 && Date.parse(props.runtime.as_of) - Date.parse(lastActivity) >= 10 * 60_000
+}
 const category = (value: string) =>
   te(`admin.guard.categories.${value}`) ? t(`admin.guard.categories.${value}`) : value
 </script>
@@ -76,6 +79,7 @@ const category = (value: string) =>
                   'last_activity_at',
                   'idle_expires_at',
                   'reclaimable',
+                  'actions',
                 ]"
                 :key="field"
                 scope="col"
@@ -97,7 +101,14 @@ const category = (value: string) =>
               <td class="max-w-xs break-all p-4">
                 {{ lease.tenant_label || lease.tenant_key }} <TenantBadge :trust="lease.tenant_trust" />
               </td>
-              <td class="p-4 tabular-nums">{{ lease.inflight }}</td>
+              <td class="p-4 tabular-nums">
+                {{ lease.inflight }}
+                <span
+                  v-if="staleInflight(lease.last_activity_at, lease.inflight)"
+                  data-test="stale-inflight"
+                  class="mt-1 block rounded bg-amber-100 px-2 py-1 text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                >{{ t('admin.guard.runtime.staleInflight') }}</span>
+              </td>
               <td class="p-4">
                 {{ formatTime(lease.last_activity_at, locale) }}
                 <p class="mt-1 text-gray-500">
@@ -107,6 +118,13 @@ const category = (value: string) =>
               <td class="p-4">{{ formatTime(lease.idle_expires_at, locale) }}</td>
               <td class="p-4">
                 {{ lease.reclaimable ? t('admin.guard.yes') : t('admin.guard.no') }}
+              </td>
+              <td class="p-4">
+                <button
+                  class="btn btn-secondary btn-sm"
+                  data-test="release-lease"
+                  @click="action('lease', String(lease.account_id))"
+                >{{ t('admin.guard.actions.lease') }}</button>
               </td>
             </tr>
           </tbody>

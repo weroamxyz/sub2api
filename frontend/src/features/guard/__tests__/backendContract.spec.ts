@@ -80,6 +80,11 @@ describe('Guard frontend against real backend handler responses', () => {
     expect(await guardAPI.applyGovernanceAction(kind, 'control', { reason: '人工审核通过', expected_version: 1 }))
       .toEqual(envelope.data)
   })
+  it('reads the real manual lease release response and missing-lease envelope', async () => {
+    respond(contract.release_lease)
+    expect(await guardAPI.applyGovernanceAction('lease', '8', { reason: 'review interrupted stream', expected_version: 0 })).toEqual({ released: true, account_id: 8 })
+    expect(contract.missing_lease.code).not.toBe(0)
+  })
   it('reads and governs fingerprints with the real backend schemas', async () => {
     respond(contract.fingerprints)
     const page = await guardAPI.listFingerprints('openai', 'observed', undefined, {limit:10, offset:0})

@@ -50,6 +50,7 @@ func (h *AdminHandler) Register(g *gin.RouterGroup) {
 	g.GET("/fingerprints", h.Fingerprints)
 	g.POST("/fingerprints/:id/block", h.fingerprintAction("blocked"))
 	g.POST("/fingerprints/:id/dismiss", h.fingerprintAction("dismissed"))
+	g.POST("/leases/:id/release", h.releaseLease)
 	g.POST("/denies/:id/release", h.release("deny"))
 	g.POST("/taints/:id/clear", h.release("taint"))
 	g.POST("/account-quarantines/:id/release", h.release("quarantine"))
@@ -437,4 +438,39 @@ func rankCounts(counts map[string]int, key string) []map[string]any {
 		out = out[:20]
 	}
 	return out
+}
+
+// The durable intent precedes the Redis mutation, so database outages cannot
+// produce an unaudited emergency release. The completion records its outcome.
+func (h *AdminHandler) releaseLease(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id < 1 {
+		response.Error(c, 400, "positive account_id is required")
+		return
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if c.ShouldBindJSON(&body) != nil {
+		response.Error(c, 400, "reason is required")
+		return
+	}
+	body.Reason = strings.TrimSpace(body.Reason)
+	if n := utf8.RuneCountInString(body.Reason); n < 3 || n > 1000 {
+		response.Error(c, 400, "reason must contain 3 to 1000 characters")
+		return
+	}
+	r := Default()
+	ctx := c.Request.Context()
+	target := strconv.FormatInt(id, 10)
+	if guardError(c, r.Store.Audit(ctx, actor(c), "lease_release_requested", target, body.Reason)) {
+		return
+	}
+	if guardError(c, r.Leases.Reset(ctx, id)) {
+		return
+	}
+	if guardError(c, r.Store.Audit(ctx, actor(c), "lease_released", target, body.Reason)) {
+		return
+	}
+	response.Success(c, gin.H{"released": true, "account_id": id})
 }

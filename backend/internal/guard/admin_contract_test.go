@@ -188,6 +188,8 @@ func TestAdminFrontendContract(t *testing.T) {
 	if expired["snapshot"] != nil || expired["evidence_status"] != "expired" {
 		t.Fatal(expired)
 	}
+	request("release_lease", "POST", "leases/8/release", `{"reason":"review interrupted stream"}`, 200)
+	request("missing_lease", "POST", "leases/999/release", `{"reason":"review missing lease"}`, 404)
 	path := filepath.Join("testdata", "admin_contract.json")
 	if os.Getenv("UPDATE_GUARD_CONTRACT") == "1" {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {

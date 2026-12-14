@@ -99,8 +99,12 @@ onBeforeUnmount(() => {
         <h2 id="guard-action-title" class="text-lg font-semibold">
           {{ t(`admin.guard.actions.${target.kind}`) }}
         </h2>
-        <p class="mt-2 break-all text-sm">{{ target.label }} · v{{ target.version }}</p>
-        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.guard.actionHint') }}</p>
+        <p class="mt-2 break-all text-sm">
+          {{ target.label }}<template v-if="target.kind !== 'lease'"> · v{{ target.version }}</template>
+        </p>
+        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          {{ t(target.kind === 'lease' ? 'admin.guard.runtime.releaseHint' : 'admin.guard.actionHint') }}
+        </p>
         <form class="mt-4" @submit.prevent="submit">
           <label class="block text-sm"
             >{{ t('admin.guard.reason')

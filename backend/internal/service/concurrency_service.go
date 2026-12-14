@@ -368,6 +368,7 @@ func (s *ConcurrencyService) AcquireAccountSlot(ctx context.Context, accountID i
 			release()
 		})
 	}
+	result.ReleaseFunc = guard.TrackRelease(ctx, result.ReleaseFunc)
 	return result, nil
 }
 func (s *ConcurrencyService) acquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int) (*AcquireResult, error) {

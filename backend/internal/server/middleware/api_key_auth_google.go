@@ -144,6 +144,7 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 		if !guard.Ingress(c, apiKey.ID, apiKey.Name, apiKey.GroupID) {
 			return
 		}
+		defer guard.ReleaseRequest(c.Request.Context())
 
 		// 简易模式：跳过余额和订阅检查
 		if cfg.RunMode == config.RunModeSimple {

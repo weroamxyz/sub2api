@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"sync"
 	"time"
@@ -41,7 +42,7 @@ func (r *Runtime) Dispatch(ctx context.Context, a Account) (func(), error) {
 	}
 	s.busy.Store(false)
 	var once sync.Once
-	return func() {
+	return TrackRelease(ctx, func() {
 		once.Do(func() {
 			releaseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -49,7 +50,7 @@ func (r *Runtime) Dispatch(ctx context.Context, a Account) (func(), error) {
 				r.logError("lease release", e)
 			}
 		})
-	}, nil
+	}), nil
 }
 func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
 	if !r.GlobalActive(ctx) || FromContext(ctx) == nil || r.ResolveAccount == nil {
@@ -137,7 +138,7 @@ func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
 	s.active[id]++
 	s.mu.Unlock()
 	var once sync.Once
-	return func() {
+	return TrackRelease(ctx, func() {
 		once.Do(func() {
 			s.mu.Lock()
 			s.active[id]--
@@ -148,7 +149,7 @@ func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
 				r.logError("lease release", e)
 			}
 		})
-	}, true, nil
+	}), true, nil
 }
 func (r *Runtime) BeforeHTTP(ctx context.Context, a Account, proxyURL string) (func(), error) {
 	if !r.PlatformActive(ctx, a.Platform) {
@@ -395,4 +396,59 @@ func (r *Runtime) leaseAdmission(ctx context.Context, t Tenant, selected []Accou
 		}
 	}
 	return out, nil
+}
+
+// TrackRelease binds acquired resources to the entire ingress scope, rather
+// than an account-wait timeout context which expires before forwarding begins.
+func TrackRelease(ctx context.Context, release func()) func() {
+	s := FromContext(ctx)
+	if s == nil || release == nil {
+		return release
+	}
+	id := newID()
+	var once sync.Once
+	tracked := func() {
+		once.Do(func() {
+			s.mu.Lock()
+			delete(s.releases, id)
+			s.mu.Unlock()
+			release()
+		})
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		tracked()
+		return tracked
+	}
+	if s.releases == nil {
+		s.releases = map[string]func(){}
+	}
+	s.releases[id] = tracked
+	s.mu.Unlock()
+	return tracked
+}
+
+// ReleaseRequest covers early returns and panic unwinding after any successful
+// slot acquisition. Existing explicit releases remain idempotent.
+func ReleaseRequest(ctx context.Context) {
+	s := FromContext(ctx)
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.closed = true
+	releases := s.releases
+	s.releases = nil
+	s.mu.Unlock()
+	for _, release := range releases {
+		func() {
+			defer func() {
+				if recover() != nil {
+					slog.Error("guard request resource cleanup panic")
+				}
+			}()
+			release()
+		}()
+	}
 }

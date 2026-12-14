@@ -18,19 +18,19 @@ var ErrAccountUnavailable = errors.New("upstream account or configured proxy una
 var ErrUnavailable = errors.New("guard coordination unavailable")
 
 type Lease struct {
-	AccountID      int64           `json:"account_id"`
-	AccountName    string          `json:"account_name"`
-	Platform       string          `json:"platform"`
-	TenantKey      string          `json:"tenant_key"`
-	TenantLabel    string          `json:"tenant_label"`
-	TenantTrust    string          `json:"tenant_trust"`
-	Inflight       int             `json:"inflight"`
-	Epoch          int64           `json:"epoch"`
-	AcquiredAt     time.Time       `json:"acquired_at"`
-	LastActivityAt time.Time       `json:"last_activity_at"`
-	IdleExpiresAt  time.Time       `json:"idle_expires_at"`
-	Reclaimable    bool            `json:"reclaimable"`
-	Tokens         map[string]bool `json:"-"`
+	AccountID      int64       `json:"account_id"`
+	AccountName    string      `json:"account_name"`
+	Platform       string      `json:"platform"`
+	TenantKey      string      `json:"tenant_key"`
+	TenantLabel    string      `json:"tenant_label"`
+	TenantTrust    string      `json:"tenant_trust"`
+	Inflight       int         `json:"inflight"`
+	Epoch          int64       `json:"epoch"`
+	AcquiredAt     time.Time   `json:"acquired_at"`
+	LastActivityAt time.Time   `json:"last_activity_at"`
+	IdleExpiresAt  time.Time   `json:"idle_expires_at"`
+	Reclaimable    bool        `json:"reclaimable"`
+	Tokens         leaseTokens `json:"-"`
 }
 type LeaseTicket struct {
 	AccountID int64
@@ -38,6 +38,14 @@ type LeaseTicket struct {
 	Token     string
 }
 type LeasePool struct {
+	releaseMu          sync.Mutex
+	pendingReleases    map[string]LeaseTicket
+	instanceID         string
+	lifecycleMu        sync.Mutex
+	cancel             context.CancelFunc
+	done               chan struct{}
+	stopped            bool
+	heartbeatAt        time.Time
 	mu                 sync.Mutex
 	leases             map[int64]*Lease
 	Redis              *redis.Client
@@ -50,7 +58,7 @@ type LeasePool struct {
 }
 
 func NewLeasePool(c Config, r *redis.Client) *LeasePool {
-	return &LeasePool{leases: map[int64]*Lease{}, Config: c, Redis: r, Now: time.Now}
+	return &LeasePool{instanceID: newID(), leases: map[int64]*Lease{}, Config: c, Redis: r, Now: time.Now}
 }
 
 // All distributed transitions use the same Redis hash slot. If Redis was
@@ -123,9 +131,9 @@ local id=chosen[1];local old=chosen[2];local epoch=1
 if old then epoch=old.epoch;if old.tenant_key~=tenant or (old.inflight==0 and now-old.last>=ttl) then epoch=epoch+1 end end
 local l=old
 if not l or l.tenant_key~=tenant or (l.inflight==0 and now-l.last>=ttl) then l={tenant_key=tenant,epoch=epoch,inflight=0,tokens={},acquired=now,last=now,account_id=id,account_name=meta[tostring(id)].name,platform=platform,tenant_label=ARGV[9],tenant_trust=ARGV[10]} end
-l.tokens[token]=true;l.inflight=l.inflight+1;l.last=now
+l.tokens=l.tokens or {};l.tokens[token]={owner=ARGV[14],at=now};l.inflight=0;for _ in pairs(l.tokens) do l.inflight=l.inflight+1 end;l.last=now
 redis.call('HSET',KEYS[1],tostring(id),cjson.encode(l));return cjson.encode({account_id=id,epoch=epoch,token=token})`)
-var releaseLease = redis.NewScript(`local raw=redis.call('HGET',KEYS[1],ARGV[1]);if not raw then return 0 end;local l=cjson.decode(raw);if l.epoch~=tonumber(ARGV[2]) or not l.tokens[ARGV[3]] then return 0 end;l.tokens[ARGV[3]]=nil;l.inflight=math.max(0,l.inflight-1);l.last=tonumber(ARGV[4]);redis.call('HSET',KEYS[1],ARGV[1],cjson.encode(l));return 1`)
+var releaseLease = redis.NewScript(`local raw=redis.call('HGET',KEYS[1],ARGV[1]);if not raw then return 0 end;local l=cjson.decode(raw);if l.epoch~=tonumber(ARGV[2]) or not l.tokens[ARGV[3]] then return 0 end;l.tokens[ARGV[3]]=nil;l.inflight=0;for _ in pairs(l.tokens) do l.inflight=l.inflight+1 end;l.last=tonumber(ARGV[4]);redis.call('HSET',KEYS[1],ARGV[1],cjson.encode(l));return 1`)
 
 func (p *LeasePool) Acquire(ctx context.Context, t Tenant, accounts []Account) (LeaseTicket, error) {
 	deadline := time.NewTimer(p.Config.WaitTimeout)
@@ -154,6 +162,9 @@ func (p *LeasePool) Acquire(ctx context.Context, t Tenant, accounts []Account) (
 	}
 }
 func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token string) (LeaseTicket, error) {
+	if err := p.ensureHeartbeat(ctx); err != nil {
+		return LeaseTicket{}, err
+	}
 	platform := "anthropic"
 	if len(accounts) > 0 {
 		platform = accounts[0].Platform
@@ -195,7 +206,7 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 		b, _ := json.Marshal(ids)
 		m, _ := json.Marshal(meta)
 		admissionJSON, _ := json.Marshal(admission)
-		out, err := acquireLease.Run(ctx, p.Redis, []string{leaseKey}, now.UnixMilli(), idleTTL.Milliseconds(), reclaimIdle.Milliseconds(), p.tenantCap(platform), t.Key, token, string(b), string(m), t.Label, t.Trust, platform, maxAccounts, string(admissionJSON)).Text()
+		out, err := acquireLease.Run(ctx, p.Redis, []string{leaseKey}, now.UnixMilli(), idleTTL.Milliseconds(), reclaimIdle.Milliseconds(), p.tenantCap(platform), t.Key, token, string(b), string(m), t.Label, t.Trust, platform, maxAccounts, string(admissionJSON), p.instanceID).Text()
 		if err != nil {
 			return LeaseTicket{}, ErrUnavailable
 		}
@@ -326,25 +337,37 @@ func (p *LeasePool) try(ctx context.Context, t Tenant, accounts []Account, token
 		l.TenantLabel = t.Label
 		l.TenantTrust = t.Trust
 		l.AcquiredAt = now
-		l.Tokens = map[string]bool{}
+		l.Tokens = leaseTokens{}
 	}
-	l.Tokens[token] = true
-	l.Inflight++
+	if l.Tokens == nil {
+		l.Tokens = leaseTokens{}
+	}
+	l.Tokens[token] = leaseToken{Owner: p.instanceID, At: now.UnixMilli()}
+	l.Inflight = len(l.Tokens)
 	l.LastActivityAt = now
 	return LeaseTicket{l.AccountID, l.Epoch, token}, nil
 }
 func (p *LeasePool) Release(ctx context.Context, t LeaseTicket) error {
 	if p.Redis != nil {
 		if _, err := releaseLease.Run(ctx, p.Redis, []string{leaseKey}, t.AccountID, t.Epoch, t.Token, p.Now().UnixMilli()).Result(); err != nil {
+			p.releaseMu.Lock()
+			if p.pendingReleases == nil {
+				p.pendingReleases = map[string]LeaseTicket{}
+			}
+			p.pendingReleases[t.Token] = t
+			p.releaseMu.Unlock()
 			return ErrUnavailable
 		}
 		return nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if l := p.leases[t.AccountID]; l != nil && l.Epoch == t.Epoch && l.Tokens[t.Token] {
+	if l := p.leases[t.AccountID]; l != nil && l.Epoch == t.Epoch {
+		if _, exists := l.Tokens[t.Token]; !exists {
+			return nil
+		}
 		delete(l.Tokens, t.Token)
-		l.Inflight--
+		l.Inflight = len(l.Tokens)
 		l.LastActivityAt = p.Now()
 	}
 	return nil
