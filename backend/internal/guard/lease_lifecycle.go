@@ -194,13 +194,15 @@ local dead=cjson.decode(ARGV[1]);local cutoff=tonumber(ARGV[2]);local result={}
 local rows=redis.call('HGETALL',KEYS[1])
 for i=1,#rows,2 do
  local l=cjson.decode(rows[i+1]);local removed=0;local count=0
- for token,meta in pairs(l.tokens or {}) do
+ local repairTokens=type(l.tokens)~='table'
+ local tokens=not repairTokens and l.tokens or {};l.tokens=tokens
+ for token,meta in pairs(tokens) do
   local owner=type(meta)=='table' and meta.owner or nil
   if (owner and owner~='' and dead[owner]) or ((not owner or owner=='') and l.last<=cutoff) then
    l.tokens[token]=nil;removed=removed+1
   else count=count+1 end
  end
- if removed>0 or l.inflight~=count then
+ if repairTokens or removed>0 or l.inflight~=count then
   l.inflight=count;redis.call('HSET',KEYS[1],rows[i],cjson.encode(l))
  end
  if removed>0 then table.insert(result,{account_id=l.account_id,platform=l.platform,reaped_count=removed}) end

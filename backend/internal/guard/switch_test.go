@@ -576,3 +576,56 @@ func TestExclusiveLeasePolicyAdminAndHotSwitch(t *testing.T) {
 	assert.Equal(t, 1, rows[0].Inflight)
 	require.NoError(t, pool.Release(ctx, old))
 }
+
+func TestExclusiveLeaseSharedAdmissionSurvivesConcurrentRateLimit(t *testing.T) {
+	for _, limit := range []string{"global", "model"} {
+		for _, exit := range []string{"release", "request_cleanup"} {
+			t.Run(limit+"/"+exit, func(t *testing.T) {
+				r := testRuntime()
+				policy := PresetPolicy("balanced")
+				policy.Platforms["openai"].ExclusiveLease = false
+				publishPolicy(t, r, policy)
+				ctx, scope := scopeFor(r, "alice", "ordinary coding request")
+				scope.Model = "gpt-test"
+				account := Account{ID: 41, Platform: "openai", Concurrency: 5}
+				r.ResolveAccount = func(context.Context, int64) (Account, error) { return account, nil }
+				limited := false
+				globalChecks, modelChecks := 0, 0
+				r.AccountSchedulable = func(context.Context, int64) (bool, error) {
+					globalChecks++
+					return !limited || limit != "global", nil
+				}
+				r.AccountSchedulableForModel = func(context.Context, int64, string) (bool, error) {
+					modelChecks++
+					return !limited || limit != "model", nil
+				}
+				release, acquired, err := r.TrySlot(ctx, account.ID)
+				require.NoError(t, err)
+				require.True(t, acquired)
+				assert.Equal(t, 1, scope.active[account.ID])
+				// Another shared request receives a 429 after this request acquires its slot.
+				limited = true
+				transportRelease, err := r.BeforeHTTP(ctx, account, "")
+				require.NoError(t, err)
+				transportRelease()
+				assert.Equal(t, 1, globalChecks)
+				assert.Equal(t, 1, modelChecks)
+				assert.False(t, NoReplay(ctx))
+				assert.Empty(t, r.Leases.leases, "shared admission must not create exclusive leases")
+				if exit == "request_cleanup" {
+					ReleaseRequest(ctx)
+				}
+				release()
+				release()
+				ReleaseRequest(ctx)
+				assert.Zero(t, scope.active[account.ID])
+				assert.Empty(t, scope.releases)
+				// Traffic without an acquired slot still receives schedulability protection.
+				_, err = r.BeforeHTTP(ctx, account, "")
+				var denied *DeniedError
+				require.ErrorAs(t, err, &denied)
+				assert.Equal(t, "account_unavailable", denied.Category)
+			})
+		}
+	}
+}

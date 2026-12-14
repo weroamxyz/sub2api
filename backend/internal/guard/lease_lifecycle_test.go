@@ -341,3 +341,27 @@ func TestLeaseLifecycleRecoversCoordinationFailures(t *testing.T) {
 	require.NoError(t, q.lifecycleStep(ctx, true))
 	require.NoError(t, q.lifecycleStep(ctx, false))
 }
+
+func TestLeaseReapRepairsNullTokensRedis(t *testing.T) {
+	ctx := context.Background()
+	pool := lifecyclePool(t, true)
+	account := Account{ID: 61, Platform: "openai", Concurrency: 3}
+	_, err := pool.try(ctx, Tenant{Key: "alice"}, []Account{account}, "lost")
+	require.NoError(t, err)
+	raw, err := pool.Redis.HGet(ctx, leaseKey, "61").Result()
+	require.NoError(t, err)
+	var record map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &record))
+	record["tokens"] = nil
+	record["inflight"] = 0
+	rawBytes, err := json.Marshal(record)
+	require.NoError(t, err)
+	require.NoError(t, pool.Redis.HSet(ctx, leaseKey, "61", rawBytes).Err())
+	require.NoError(t, pool.ReapOrphans(ctx))
+	assert.Zero(t, lifecycleRecord(t, pool, account.ID).Inflight)
+	// Repaired metadata must also remain usable by the ordinary acquisition Lua.
+	ticket, err := pool.try(ctx, Tenant{Key: "alice"}, []Account{account}, "next")
+	require.NoError(t, err)
+	assert.Equal(t, 1, lifecycleRecord(t, pool, account.ID).Inflight)
+	require.NoError(t, pool.Release(ctx, ticket))
+}

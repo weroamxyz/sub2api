@@ -123,7 +123,17 @@ func (r *Runtime) TrySlot(ctx context.Context, id int64) (func(), bool, error) {
 			s.setSkipped(id, true)
 			return nil, false, nil
 		}
-		return func() {}, true, nil
+		s.mu.Lock()
+		s.active[id]++
+		s.mu.Unlock()
+		var once sync.Once
+		return TrackRelease(ctx, func() {
+			once.Do(func() {
+				s.mu.Lock()
+				s.active[id]--
+				s.mu.Unlock()
+			})
+		}), true, nil
 	}
 	admission, err := r.leaseAdmission(ctx, s.Tenant, []Account{a})
 	if err != nil {

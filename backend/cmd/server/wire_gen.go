@@ -464,7 +464,7 @@ func provideCleanup(
 
 		parallelSteps := []cleanupStep{
 			{"GuardLeases", func() error {
-				if rt := guard.Default(); rt != nil {
+				if rt := guard.Default(); rt != nil && rt.Leases != nil {
 					rt.Leases.Stop()
 				}
 				return nil
