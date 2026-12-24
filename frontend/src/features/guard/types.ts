@@ -141,43 +141,53 @@ export interface EventDetail {
     summary: string
   }[]
 }
+export interface TriggerClientAttribution {
+  ua?: string
+  originator?: string
+  family?: string
+  detected_family?: string
+  source?: string
+  assurance?: string
+}
+export interface EvidenceSnapshot {
+  request?: {
+    last_user_turn?: { message_index: number; role: string; text_preview: string; truncated: boolean }
+    context?: {
+      message_count: number
+      user_turn_count: number
+      system_summary: string
+      tool_names: string[]
+      tool_count: number
+    }
+    matched_spans?: { rule_id: string; source: string; message_index: number; excerpt_redacted: string }[]
+  }
+  trigger?: {
+    rule_ids: string[]
+    reason_code: string
+    client?: TriggerClientAttribution
+    similarity?: {
+      near_template_count: number
+      comparable_samples: number
+      window_seconds: number
+      rpm: number
+    }
+    taint?: { parent_event_id: string | null; matched_lineage: boolean }
+  }
+  upstream?: {
+    http_status: number
+    stop_reason: string
+    finish_reason: string | null
+    stop_details_redacted: unknown
+    error_redacted: unknown
+    refusal_preview: string
+  }
+  capture?: { redacted: boolean; truncated: boolean; omitted_paths: string[] }
+}
 export interface Evidence {
   event_id: string
   evidence_status: string
   expires_at?: string | null
-  snapshot?: {
-    request?: {
-      last_user_turn?: { message_index: number; role: string; text_preview: string; truncated: boolean }
-      context?: {
-        message_count: number
-        user_turn_count: number
-        system_summary: string
-        tool_names: string[]
-        tool_count: number
-      }
-      matched_spans?: { rule_id: string; source: string; message_index: number; excerpt_redacted: string }[]
-    }
-    trigger?: {
-      rule_ids: string[]
-      reason_code: string
-      similarity?: {
-        near_template_count: number
-        comparable_samples: number
-        window_seconds: number
-        rpm: number
-      }
-      taint?: { parent_event_id: string | null; matched_lineage: boolean }
-    }
-    upstream?: {
-      http_status: number
-      stop_reason: string
-      finish_reason: string | null
-      stop_details_redacted: unknown
-      error_redacted: unknown
-      refusal_preview: string
-    }
-    capture?: { redacted: boolean; truncated: boolean; omitted_paths: string[] }
-  } | null
+  snapshot?: EvidenceSnapshot | null
 }
 export interface Lease {
   account_id: number
@@ -191,28 +201,42 @@ export interface Lease {
   last_activity_at: string
   idle_expires_at: string
   reclaimable: boolean
+  epoch: number
 }
 export interface TenantDeny {
   deny_id: string
   api_key_id: number
+  api_key_name: string
   tenant_key: string
   tenant_label: string
   tenant_trust: TenantTrust
+  tenant_source: string
+  account_id: number | null
+  account_name: string
+  platform: string
   category: string
+  reason_code: string
   reason: string
   status: string
-  expires_at: string
+  expires_at: string | null
   version: number
   source_event_id: string
 }
 export interface Taint {
   taint_id: string
   api_key_id: number
+  api_key_name: string
   tenant_key: string
   tenant_label: string
+  tenant_trust: TenantTrust
+  tenant_source: string
+  account_id: number | null
+  account_name: string
+  platform: string
   category: string
+  reason_code: string
   status: string
-  expires_at: string
+  expires_at: string | null
   version: number
   parent_event_id: string | null
 }
@@ -229,10 +253,10 @@ export interface AccountQuarantine {
   source_event_id: string
 }
 export interface Runtime {
-  trust_all_api_keys?: boolean
-  guard_enabled?: boolean
-  platform_enabled?: Record<Platform, boolean>
-  exclusive_lease?: Record<Platform, boolean>
+	trust_all_api_keys: boolean
+	guard_enabled: boolean
+	platform_enabled: Record<Platform, boolean>
+	exclusive_lease: Record<Platform, boolean>
   as_of: string
   lease_mode: string
   idle_ttl_seconds: number

@@ -111,6 +111,17 @@ const actions = ref(''),
   targets = ref(''),
   editorError = ref('')
 const modes = ['off', 'observe', 'block'] as const
+const officialClientGatewayOverride = JSON.stringify(
+  {
+    'X-Sub2API-Tenant-ID': '{user_id}',
+    'X-Sub2API-Client-UA': '{client_header:User-Agent}',
+    'X-Sub2API-Client-Originator': '{client_header:Originator}',
+    're:(?i)^(x-app|x-title|http-referer|referer|origin|openai-beta|x-codex-.*|x-openai-.*|x-responsesapi-.*|x-stainless-.*|anthropic-dangerous-direct-browser-access|x-opencode-.*|x-zcode-.*|x-goog-api-client|session-id|session_id|thread-id|thread_id)$':
+      ''
+  },
+  null,
+  2
+)
 const presets = ['lenient', 'balanced', 'strict', 'custom'] as const
 const presetOptions = computed(() => presets.map(value => ({ value, label: tr(value) })))
 const presetHint = computed(() => {
@@ -514,15 +525,58 @@ function remove(rule: PolicyRule) {
             </div>
             <p v-if="!draft.enabled || !fullDraft.enabled" role="status" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ tr('disabledDraft') }}</p>
           </section>
-          <section class="card p-5" data-test="exclusive-lease-card">
+          <section class="card p-5" :class="{ 'opacity-60': !fullDraft?.enabled || !draft.enabled }" data-test="exclusive-lease-card">
             <div class="flex items-center justify-between gap-4">
               <div class="min-w-0 space-y-2">
                 <h3 class="font-semibold">{{ tr('exclusiveLease') }}</h3>
                 <p class="text-sm text-gray-500 dark:text-gray-400">{{ tr('exclusiveLeaseHint') }}</p>
                 <p role="status" class="text-sm font-medium">{{ tr(draft.exclusive_lease ? 'exclusiveMode' : 'sharedMode') }}</p>
               </div>
-              <Toggle v-model="draft.exclusive_lease" :disabled="busy || conflict" :aria-label="tr('exclusiveLease')" data-test="exclusive-lease-switch" />
+              <Toggle v-model="draft.exclusive_lease" :disabled="busy || conflict || !draft.enabled || !fullDraft?.enabled" :aria-label="tr('exclusiveLease')" data-test="exclusive-lease-switch" />
             </div>
+          </section>
+          <section
+            v-if="selected === 'antigravity'"
+            class="card space-y-3 p-5"
+            :class="{ 'opacity-60': !fullDraft?.enabled || !draft.enabled }"
+            data-test="official-client-only-card"
+          >
+            <div class="flex items-center justify-between gap-4">
+              <div class="min-w-0 space-y-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="font-semibold">{{ tr('officialClientOnly') }}</h3>
+                  <span
+                    class="guard-policy-status"
+                    :class="draft.official_client_only && draft.enabled && fullDraft?.enabled ? 'guard-policy-status-on' : 'guard-policy-status-off'"
+                  >{{ tr(draft.official_client_only && draft.enabled && fullDraft?.enabled ? 'enabled' : 'off') }}</span>
+                </div>
+                <p class="text-sm text-gray-500 dark:text-gray-400">{{ tr('officialClientOnlyHint') }}</p>
+                <p role="status" class="text-sm font-medium">
+                  {{ tr(!draft.enabled || !fullDraft?.enabled ? 'disabledDraft' : draft.official_client_only ? 'officialClientOnlyOn' : 'officialClientOnlyOff') }}
+                </p>
+                <p v-if="draft.official_client_only && fullDraft?.trust_all_api_keys" class="rounded-md bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                  {{ tr('officialClientTrustAllWarning') }}
+                </p>
+              </div>
+              <Toggle
+                v-model="draft.official_client_only"
+                :disabled="busy || conflict || !draft.enabled || !fullDraft?.enabled"
+                :aria-label="tr('officialClientOnly')"
+                data-test="official-client-only-switch"
+              />
+            </div>
+            <details
+              class="rounded-xl border border-gray-200 bg-gray-50/80 p-3 text-xs dark:border-dark-700 dark:bg-dark-800/60"
+              data-test="official-client-gateway-hint"
+            >
+              <summary class="cursor-pointer font-medium text-gray-700 dark:text-gray-200">
+                {{ tr('officialClientGatewayHintTitle') }}
+              </summary>
+              <p class="mt-2 text-gray-600 dark:text-gray-300">
+                {{ tr('officialClientGatewayHintDesc') }}
+              </p>
+              <pre class="mt-2 overflow-x-auto rounded-lg bg-gray-900 p-3 font-mono text-xs text-gray-100">{{ officialClientGatewayOverride }}</pre>
+            </details>
           </section>
           <fieldset :disabled="busy || conflict" class="space-y-5">
             <section class="card p-5" :class="{ 'opacity-60': !draft.enabled || !fullDraft.enabled }">

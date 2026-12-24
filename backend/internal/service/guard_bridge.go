@@ -72,7 +72,7 @@ func guardProxy(ctx context.Context, a *Account, url string) error {
 }
 func guardWSObserve(ctx context.Context, id int64, body []byte) {
 	r := guard.Default()
-	if !r.PlatformActive(ctx, "openai") || r.ResolveAccount == nil {
+	if (!r.PlatformActive(ctx, "openai") && !r.PlatformActive(ctx, "antigravity")) || r.ResolveAccount == nil {
 		return
 	}
 	r.MarkWSCompletion(ctx, body)
@@ -97,7 +97,7 @@ func guardWSObserve(ctx context.Context, id int64, body []byte) {
 func guardWSPrecheck(ctx context.Context, value any) error {
 	r := guard.Default()
 	scope := guard.FromContext(ctx)
-	if !r.PlatformActive(ctx, "openai") || scope == nil {
+	if (!r.PlatformActive(ctx, "openai") && !r.PlatformActive(ctx, "antigravity")) || scope == nil {
 		return nil
 	}
 	b, err := json.Marshal(value)

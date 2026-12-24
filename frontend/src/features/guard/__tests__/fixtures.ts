@@ -1,5 +1,62 @@
+import type { PlatformPolicy, PolicyDocument } from '../policyTypes'
 import type { EventDetail, Evidence, Overview, Runtime, TriggerEvent } from '../types'
 export const now = '2026-12-11T10:00:00.000Z'
+export function platformPolicyFixture(overrides: Partial<PlatformPolicy> = {}): PlatformPolicy {
+  return {
+    enabled: true,
+    exclusive_lease: true,
+    official_client_only: false,
+    preset: 'balanced',
+    thresholds: {
+      distill_refusal_limit: 3,
+      distill_window_seconds: 600,
+      deny_ttl_seconds: 1800,
+      simhash_mode: 'block',
+      simhash_burst_limit: 5,
+      simhash_burst_rpm: 10,
+      simhash_similarity_percent: 90,
+      taint_replay_mode: 'block',
+      max_accounts_per_tenant: 1,
+      tenant_cap: 2,
+      idle_ttl_seconds: 1800,
+      reclaim_idle_seconds: 180,
+    },
+    rules: [],
+    ...overrides,
+  }
+}
+export function policyFixture(overrides: Partial<PolicyDocument> = {}): PolicyDocument {
+  return {
+    trust_all_api_keys: true,
+    trusted_api_key_ids: [],
+    enabled: true,
+    version: 3,
+    updated_at: now,
+    updated_by: 'admin',
+    benign_corpus_count: 30,
+    platforms: {
+      anthropic: platformPolicyFixture(),
+      openai: platformPolicyFixture({
+        thresholds: {
+          ...platformPolicyFixture().thresholds,
+          distill_refusal_limit: 5,
+          simhash_mode: 'off',
+          taint_replay_mode: 'off',
+        },
+      }),
+      antigravity: platformPolicyFixture({
+        official_client_only: false,
+        thresholds: {
+          ...platformPolicyFixture().thresholds,
+          distill_refusal_limit: 5,
+          simhash_mode: 'off',
+          taint_replay_mode: 'off',
+        },
+      }),
+    },
+    ...overrides,
+  }
+}
 export function event(overrides: Partial<TriggerEvent> = {}): TriggerEvent {
   return {
     event_id: 'event-1',

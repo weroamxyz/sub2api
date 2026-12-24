@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
@@ -49,6 +50,28 @@ func TestAntigravityUpstreamErrorBodyReadLimit_RespectsDiagnosticLimit(t *testin
 	}})
 
 	require.Equal(t, int64(svc.settingService.cfg.Gateway.LogUpstreamErrorBodyMaxBytes), svc.upstreamErrorBodyReadLimit())
+}
+
+func TestConsumeLocalGuardDeniedToContextReturnsCommittedError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/models/gemini:generateContent", nil)
+	resp := &http.Response{
+		StatusCode: http.StatusForbidden,
+		Header: http.Header{
+			"x-sub2api-local-guard-denied": []string{"1"},
+			"Retry-After":                  []string{"5"},
+		},
+		Body: io.NopCloser(strings.NewReader(`{"error":{"message":"blocked"}}`)),
+	}
+	err, ok := consumeLocalGuardDeniedToContext(c, resp)
+	require.True(t, ok)
+	require.Error(t, err)
+	require.NotNil(t, err)
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+	require.Equal(t, "5", recorder.Header().Get("Retry-After"))
+	require.False(t, guard.IsLocalGuardDenied(resp))
 }
 
 func TestStripSignatureSensitiveBlocksFromClaudeRequest(t *testing.T) {
@@ -2287,4 +2310,106 @@ func TestAntigravityGatewayService_ForwardGemini_StreamAndFunctionResponseFollow
 	firstPart, ok := parts[0].(map[string]any)
 	require.True(t, ok)
 	require.Equal(t, "It is sunny in Tokyo.", firstPart["text"])
+}
+
+// Record every account health write; local policy denials must never poison it.
+type antigravityLocalDenialAccountRepo struct {
+	stubAntigravityAccountRepo
+	healthWrites []string
+}
+
+func (r *antigravityLocalDenialAccountRepo) SetError(context.Context, int64, string) error {
+	r.healthWrites = append(r.healthWrites, "error")
+	return nil
+}
+func (r *antigravityLocalDenialAccountRepo) SetSchedulable(context.Context, int64, bool) error {
+	r.healthWrites = append(r.healthWrites, "schedulable")
+	return nil
+}
+func (r *antigravityLocalDenialAccountRepo) SetTempUnschedulable(context.Context, int64, time.Time, string) error {
+	r.healthWrites = append(r.healthWrites, "cooldown")
+	return nil
+}
+func (r *antigravityLocalDenialAccountRepo) SetOverloaded(context.Context, int64, time.Time) error {
+	r.healthWrites = append(r.healthWrites, "overloaded")
+	return nil
+}
+
+func TestAntigravityLocalDenialAcrossEntryPoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, entry := range []string{"Forward", "ForwardGemini", "ForwardUpstream", "ForwardAsChatCompletions", "TestConnectionWithPrompt", "CreditsRetry"} {
+		for _, status := range []int{http.StatusForbidden, http.StatusServiceUnavailable} {
+			t.Run(fmt.Sprintf("%s/%d", entry, status), func(t *testing.T) {
+				recorder := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(recorder)
+				body := []byte(`{"model":"claude-sonnet-4-5","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`)
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", bytes.NewReader(body))
+				header := make(http.Header)
+				category := "unofficial_client"
+				if status == 503 {
+					category = "guard_unavailable"
+				}
+				header.Set(guard.LocalGuardDeniedHeader, category)
+				header.Set("Content-Type", "application/json")
+				if status == 503 {
+					header.Set("Retry-After", "5")
+				}
+				denialBody := fmt.Sprintf(`{"error":{"type":"guard_policy","code":"%s","message":"request blocked by gateway policy: %s"}}`, category, category)
+				denied := &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(denialBody))}
+				upstream := &queuedHTTPUpstreamStub{responses: []*http.Response{denied}}
+				repo := &antigravityLocalDenialAccountRepo{}
+				svc := &AntigravityGatewayService{
+					settingService: NewSettingService(&antigravitySettingRepoStub{}, &config.Config{Gateway: config.GatewayConfig{MaxLineSize: defaultMaxLineSize}}),
+					tokenProvider:  &AntigravityTokenProvider{}, httpUpstream: upstream, accountRepo: repo,
+				}
+				account := &Account{ID: 301, Name: "local-denial", Platform: PlatformAntigravity, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true, Concurrency: 1,
+					Credentials: map[string]any{"access_token": "test-token", "expires_at": time.Now().Add(time.Hour).Format(time.RFC3339), "project_id": "test-project", "base_url": "https://upstream.example", "api_key": "test-key"}}
+				var result *ForwardResult
+				var err error
+				switch entry {
+				case "Forward":
+					result, err = svc.Forward(context.Background(), c, account, body, false)
+				case "ForwardGemini", "CreditsRetry":
+					if entry == "CreditsRetry" {
+						account.Extra = map[string]any{"allow_overages": true}
+						upstream.responses = []*http.Response{{StatusCode: 429, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{"status":"RESOURCE_EXHAUSTED","message":"QUOTA_EXHAUSTED"}}`))}, denied}
+					}
+					result, err = svc.ForwardGemini(context.Background(), c, account, "gemini-2.5-flash", "generateContent", false, []byte(`{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`), false)
+				case "ForwardUpstream":
+					result, err = svc.ForwardUpstream(context.Background(), c, account, body)
+				case "ForwardAsChatCompletions":
+					result, err = svc.ForwardAsChatCompletions(context.Background(), c, account, body, nil)
+				case "TestConnectionWithPrompt":
+					var tested *TestConnectionResult
+					tested, err = svc.TestConnectionWithPrompt(context.Background(), account, "gemini-2.5-flash", "hello")
+					require.Nil(t, tested)
+				}
+				require.Error(t, err)
+				require.Nil(t, result)
+				var failover *UpstreamFailoverError
+				require.False(t, errors.As(err, &failover))
+				var switchErr *AntigravityAccountSwitchError
+				require.False(t, errors.As(err, &switchErr))
+				require.Contains(t, err.Error(), "guard policy rejected request")
+				if entry != "TestConnectionWithPrompt" {
+					require.Equal(t, status, recorder.Code)
+					require.JSONEq(t, denialBody, recorder.Body.String())
+					if status == 503 {
+						require.Equal(t, "5", recorder.Header().Get("Retry-After"))
+					}
+				}
+				require.Empty(t, recorder.Header().Get("X-Sub2API-Local-Guard-Denied"))
+				calls := 1
+				if entry == "CreditsRetry" {
+					calls = 2
+					require.Contains(t, string(upstream.requestBodies[1]), `"enabledCreditTypes":["GOOGLE_ONE_AI"]`)
+				}
+				require.Equal(t, calls, upstream.callCount)
+				require.Empty(t, repo.healthWrites)
+				require.Empty(t, repo.rateCalls)
+				require.Empty(t, repo.modelRateLimitCalls)
+				require.Empty(t, repo.extraUpdateCalls)
+			})
+		}
+	}
 }

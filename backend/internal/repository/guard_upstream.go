@@ -3,10 +3,12 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -167,7 +169,24 @@ func (u *guardUpstream) do(req *http.Request, proxyURL string, id int64, cap int
 				if errors.As(err, &denied) {
 					status = denied.Status
 				}
-				return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}, "Retry-After": []string{"3"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"guard_blocked","message":"gateway policy or lease unavailable"}}`)), Request: req}, nil
+				message := err.Error()
+				code := "guard_blocked"
+				marker := "1"
+				if denied != nil && denied.Category != "" {
+					code = denied.Category
+					marker = denied.Category
+				}
+				bodyBytes, marshalErr := json.Marshal(map[string]any{"error": map[string]any{"type": "guard_policy", "code": code, "message": message}})
+				if marshalErr != nil {
+					return nil, marshalErr
+				}
+				header := make(http.Header)
+				header.Set("Content-Type", "application/json")
+				header.Set(guard.LocalGuardDeniedHeader, marker)
+				if denied != nil && denied.RetryAfter > 0 {
+					header.Set("Retry-After", strconv.Itoa(denied.RetryAfter))
+				}
+				return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(string(bodyBytes))), Request: req}, nil
 			}
 		}
 	}

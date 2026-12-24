@@ -137,6 +137,9 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 	}
 	resp := result.resp
 	defer func() { _ = resp.Body.Close() }()
+	if deniedErr, ok := consumeLocalGuardDeniedToContext(c, resp); ok {
+		return nil, deniedErr
+	}
 
 	if resp.StatusCode >= 400 {
 		respBody := s.readUpstreamErrorBody(resp)
@@ -228,6 +231,9 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 				}
 
 				retryResp := retryResult.resp
+				if deniedErr, ok := consumeLocalGuardDeniedToContext(c, retryResp); ok {
+					return nil, deniedErr
+				}
 				if retryResp.StatusCode < 400 {
 					_ = resp.Body.Close()
 					resp = retryResp
@@ -342,6 +348,9 @@ func (s *AntigravityGatewayService) Forward(ctx context.Context, c *gin.Context,
 						})
 						if retryErr == nil {
 							retryResp := retryResult.resp
+							if deniedErr, ok := consumeLocalGuardDeniedToContext(c, retryResp); ok {
+								return nil, deniedErr
+							}
 							if retryResp.StatusCode < 400 {
 								_ = resp.Body.Close()
 								resp = retryResp

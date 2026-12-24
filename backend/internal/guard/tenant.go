@@ -24,7 +24,7 @@ type Tenant struct {
 // ExtractTenant accepts the internal identity header only for authenticated, trusted
 // gateway keys. Every internal header is removed, including untrusted values.
 func ExtractTenant(h http.Header, body []byte, id int64, name string, cfg Config) Tenant {
-	raw := strings.TrimSpace(h.Get("X-Sub2API-Tenant-ID"))
+	raw := strings.TrimSpace(firstHeaderValueFold(h, "X-Sub2API-Tenant-ID"))
 	for k := range h {
 		if strings.HasPrefix(strings.ToLower(k), "x-sub2api-") {
 			delete(h, k)
@@ -96,16 +96,29 @@ func nativeIdentity(raw string) string {
 	return raw
 }
 
+func (r *Runtime) isTrustedAPIKey(ctx context.Context, id int64) bool {
+	if id <= 0 {
+		return false
+	}
+	p := Policy{}
+	loaded := false
+	if c, err := r.currentPolicy(ctx); err == nil {
+		p = c.Policy
+		loaded = true
+	} else if cached := r.policy.cache.Load(); cached != nil {
+		p = cached.compiled.Policy
+		loaded = true
+	}
+	if !loaded {
+		return r.Config.TrustedAPIKeys[id]
+	}
+	return p.TrustAllAPIKeys || r.Config.TrustedAPIKeys[id] || slices.Contains(p.TrustedAPIKeyIDs, id)
+}
+
 // Snapshot trust policy per admission without mutating the shared Config map.
 // The environment allowlist remains an additive trust source in whitelist mode.
 func (r *Runtime) extractTenant(ctx context.Context, h http.Header, body []byte, id int64, name string) Tenant {
-	p := Policy{TrustAllAPIKeys: true}
-	if c, err := r.currentPolicy(ctx); err == nil {
-		p = c.Policy
-	} else if cached := r.policy.cache.Load(); cached != nil {
-		p = cached.compiled.Policy
-	}
 	cfg := r.Config
-	cfg.TrustedAPIKeys = map[int64]bool{id: id > 0 && (p.TrustAllAPIKeys || r.Config.TrustedAPIKeys[id] || slices.Contains(p.TrustedAPIKeyIDs, id))}
+	cfg.TrustedAPIKeys = map[int64]bool{id: r.isTrustedAPIKey(ctx, id)}
 	return ExtractTenant(h, body, id, name, cfg)
 }

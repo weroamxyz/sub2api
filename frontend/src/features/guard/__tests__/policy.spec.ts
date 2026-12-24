@@ -5,7 +5,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en/admin/guard'
 import Panel from '../components/PolicyCenterPanel.vue'
-import { applyPreset, importPolicyPack, cloneDraft, canSaveShutdown, validLeaseDurations, validActiveLeases, parseTrustedKeyIDs } from '../policyModel'
+import { applyPreset, importPlatformPack, importPolicyPack, cloneDraft, canSaveShutdown, validLeaseDurations, validActiveLeases, parseTrustedKeyIDs } from '../policyModel'
 import type { PolicyDocument, PlatformPolicy, PolicyRule, PolicyValidationResult } from '../policyTypes'
 vi.mock('../analyzerApi', () => ({analyzerAPI: {get: vi.fn().mockRejectedValue(new Error('unconfigured')), candidates: vi.fn(), jobs: vi.fn()}}))
 const api = vi.hoisted(() => ({
@@ -32,6 +32,7 @@ function platformPolicy(): PlatformPolicy {
   return {
     enabled: true,
     exclusive_lease: true,
+    official_client_only: false,
     preset: 'balanced',
     thresholds: {
       distill_refusal_limit: 3,
@@ -338,7 +339,7 @@ it('preserves independent platform drafts and sample buffers on switching', asyn
 it('uses all platform preset numbers and curated rules exactly', () => {
  for (const platform of ['openai','antigravity'] as const) {
   for (const [preset,limit,ttl,mode,burst,rpm,similarity,cap] of [['lenient',10,900,'off',200,100,95,3],['balanced',5,1800,'off',120,60,92,2],['strict',3,3600,'observe',80,40,90,1]] as const) {
-   expect(applyPreset(platformPolicy(),preset,platform)).toEqual({preset,enabled:true,exclusive_lease:true,rules:definitions,thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit:limit,distill_window_seconds:600,deny_ttl_seconds:ttl,simhash_mode:mode,simhash_burst_limit:burst,simhash_burst_rpm:rpm,simhash_similarity_percent:similarity,taint_replay_mode:mode,tenant_cap:cap}})
+   expect(applyPreset(platformPolicy(),preset,platform)).toEqual({preset,enabled:true,exclusive_lease:true,official_client_only:false,rules:definitions,thresholds:{max_accounts_per_tenant:1,idle_ttl_seconds:1800,reclaim_idle_seconds:180,distill_refusal_limit:limit,distill_window_seconds:600,deny_ttl_seconds:ttl,simhash_mode:mode,simhash_burst_limit:burst,simhash_burst_rpm:rpm,simhash_similarity_percent:similarity,taint_replay_mode:mode,tenant_cap:cap}})
   }
  }
 })
@@ -652,7 +653,9 @@ it.each(['openai', 'antigravity'] as const)('restores a clean %s draft after res
       rules: value.rules.map(rule => Object.fromEntries(Object.entries(rule).reverse()) as unknown as PolicyRule),
       thresholds: Object.fromEntries(Object.entries(value.thresholds).reverse()) as unknown as PlatformPolicy['thresholds'],
       preset: value.preset,
-      enabled: value.enabled
+      enabled: value.enabled,
+      exclusive_lease: value.exclusive_lease,
+      official_client_only: value.official_client_only
     }
   }
   api.getPolicy.mockResolvedValue(source)
@@ -693,6 +696,10 @@ it('prioritizes invalid trusted IDs and account limits over shutdown guidance', 
   expect(w.get('[data-test="unsaved-changes"]').text()).toContain(en.guard.policy.durationInvalid)
   expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
   await w.get('[aria-label="Maximum accounts per tenant"]').setValue(1)
+  expect(w.get('[data-test="unsaved-changes"]').text()).not.toContain(en.guard.policy.shutdownSaveHint)
+  expect(w.get('[data-test="save"]').attributes('disabled')).toBeDefined()
+  await w.get('[data-test="trusted-key-ids"]').setValue('')
+  await w.get('[data-test="trust-all-keys"]').trigger('click')
   expect(w.get('[data-test="unsaved-changes"]').text()).toContain(en.guard.policy.shutdownSaveHint)
   await w.get('[data-test="global-switch"]').trigger('click')
   await w.get('[aria-label="Idle sticky lease (seconds, default 1800 = 30 minutes)"]').setValue(59)
@@ -796,4 +803,148 @@ it('shows shared-mode threshold hints and retains the mode through presets witho
   await w.get('#guard-platform-tab-antigravity').trigger('click')
   expect(w.get('[data-test="exclusive-lease-switch"]').attributes('aria-checked')).toBe('true')
   expect(w.findAll('[data-test="shared-threshold-hint"]')).toHaveLength(0)
+})
+
+it('enforces official_client_only model invariants across cloneDraft, presets, shutdown and imports', () => {
+  const doc = policy()
+  const tainted = structuredClone(doc)
+  tainted.platforms.anthropic.official_client_only = true
+  tainted.platforms.openai.official_client_only = true
+  tainted.platforms.antigravity.official_client_only = true
+  const cloned = cloneDraft(tainted)
+  expect(cloned.platforms.anthropic.official_client_only).toBe(false)
+  expect(cloned.platforms.openai.official_client_only).toBe(false)
+  expect(cloned.platforms.antigravity.official_client_only).toBe(true)
+
+  for (const preset of ['lenient', 'balanced', 'strict'] as const) {
+    expect(applyPreset(cloned.platforms.antigravity, preset, 'antigravity').official_client_only).toBe(true)
+    expect(applyPreset(tainted.platforms.openai, preset, 'openai').official_client_only).toBe(false)
+    expect(applyPreset(tainted.platforms.anthropic, preset, 'anthropic').official_client_only).toBe(false)
+  }
+
+  const shutdownAttempt = cloneDraft(doc)
+  shutdownAttempt.platforms.openai.enabled = false
+  shutdownAttempt.platforms.antigravity.official_client_only = true
+  expect(canSaveShutdown(shutdownAttempt, cloneDraft(doc))).toBe(false)
+
+  expect(
+    importPlatformPack(JSON.stringify({ official_client_only: true }), doc.platforms.antigravity, true, 'antigravity')
+      .official_client_only
+  ).toBe(true)
+  expect(
+    importPlatformPack(JSON.stringify({ official_client_only: true }), doc.platforms.openai, true, 'openai')
+      .official_client_only
+  ).toBe(false)
+  expect(
+    importPolicyPack(
+      JSON.stringify({
+        platforms: {
+          antigravity: { official_client_only: true },
+          openai: { official_client_only: true }
+        }
+      }),
+      doc,
+      true
+    )
+  ).toMatchObject({
+    platforms: {
+      antigravity: { official_client_only: true },
+      openai: { official_client_only: false },
+      anthropic: { official_client_only: false }
+    }
+  })
+  expect(() =>
+    importPolicyPack(JSON.stringify({ platforms: { antigravity: { official_client_only: 'yes' } } }), doc, true)
+  ).toThrow('invalid_pack')
+})
+
+it('renders official-client-only card only on Antigravity, preserves toggle across presets, and saves payload', async () => {
+  const w = await render()
+  expect(w.find('[data-test="official-client-only-card"]').exists()).toBe(false)
+
+  await w.get('#guard-platform-tab-openai').trigger('click')
+  expect(w.find('[data-test="official-client-only-card"]').exists()).toBe(false)
+
+  await w.get('#guard-platform-tab-antigravity').trigger('click')
+  const card = w.get('[data-test="official-client-only-card"]')
+  expect(card.exists()).toBe(true)
+  expect(card.text()).toContain('Off: client type unrestricted')
+  const gatewayHint = card.get('[data-test="official-client-gateway-hint"]')
+  expect(gatewayHint.text()).toContain('"X-Sub2API-Client-UA": "{client_header:User-Agent}"')
+  expect(gatewayHint.text()).toContain('"X-Sub2API-Client-Originator": "{client_header:Originator}"')
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(false)
+
+  const toggle = w.get('[data-test="official-client-only-switch"]')
+  expect(toggle.attributes('aria-checked')).toBe('false')
+  await toggle.trigger('click')
+  expect(toggle.attributes('aria-checked')).toBe('true')
+  expect(card.text()).toContain('Active: only official AGY Desktop / IDE and AGY CLI allowed')
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(true)
+
+  await choosePreset(w, 'Strict')
+  expect(w.get('[data-test="official-client-only-switch"]').attributes('aria-checked')).toBe('true')
+  await choosePreset(w, 'Balanced')
+  expect(w.get('[data-test="official-client-only-switch"]').attributes('aria-checked')).toBe('true')
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(true)
+
+  api.save.mockImplementation(async (payload) => ({ ...policy(), ...payload, version: 4 }))
+  await w.get('[data-test="validate"]').trigger('click')
+  await flushPromises()
+  await w.get('[aria-label="Change reason (3–1000 characters)"]').setValue('enable official AGY client gate')
+  await w.get('[data-test="save"]').trigger('click')
+  await flushPromises()
+
+  expect(api.save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      reason: 'enable official AGY client gate',
+      platforms: expect.objectContaining({
+        anthropic: expect.objectContaining({ official_client_only: false }),
+        openai: expect.objectContaining({ official_client_only: false }),
+        antigravity: expect.objectContaining({ official_client_only: true })
+      })
+    })
+  )
+  expect(w.find('[data-test="unsaved-changes"]').exists()).toBe(false)
+})
+
+
+it('does not let shutdown bypass changes to client trust, leases or already disabled platforms', () => {
+ const saved=cloneDraft(policy())
+ saved.platforms.openai.enabled=false
+ for (const global of [true,false]) {
+  const base=cloneDraft(saved)
+  if(global) base.enabled=false
+  else base.platforms.antigravity.enabled=false
+  expect(canSaveShutdown(base,saved)).toBe(true)
+  const trust=cloneDraft(base);trust.trust_all_api_keys=!saved.trust_all_api_keys
+  expect(canSaveShutdown(trust,saved)).toBe(false)
+  const keys=cloneDraft(base);keys.trusted_api_key_ids=[987]
+  expect(canSaveShutdown(keys,saved)).toBe(false)
+  for(const platform of ['anthropic','openai','antigravity'] as const) {
+   const official=cloneDraft(base);official.platforms[platform].official_client_only=!saved.platforms[platform].official_client_only
+   expect(canSaveShutdown(official,saved)).toBe(false)
+   const lease=cloneDraft(base);lease.platforms[platform].exclusive_lease=!saved.platforms[platform].exclusive_lease
+   expect(canSaveShutdown(lease,saved)).toBe(false)
+  }
+ }
+ const draft=cloneDraft(saved);draft.platforms.antigravity.enabled=false
+ draft.platforms.antigravity.rules=[{...rule(false),match_type:'regex',pattern:'['}]
+ expect(canSaveShutdown(draft,saved)).toBe(true)
+ draft.platforms.openai.thresholds.tenant_cap+=1
+ expect(canSaveShutdown(draft,saved)).toBe(false)
+})
+
+it('shows official client guard inactive when global or platform guard is off', async () => {
+ for(const global of [true,false]) {
+  const source=policy();source.platforms.antigravity.official_client_only=true
+  if(global) source.enabled=false
+  else source.platforms.antigravity.enabled=false
+  api.getPolicy.mockResolvedValue(source)
+  const w=await render()
+  await w.get('#guard-platform-tab-antigravity').trigger('click')
+  const status=w.get('[data-test="official-client-only-card"] [role="status"]')
+  expect(status.text()).toContain('retained but inactive')
+  expect(status.text()).not.toContain('Active: only official')
+  w.unmount()
+ }
 })

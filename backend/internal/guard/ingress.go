@@ -37,10 +37,10 @@ func GeminiModelAction(path string) (model, action string) {
 	return model, action
 }
 func InferPlatform(model, protocol, path string) string {
-	m := strings.ToLower(model)
-	if model, _ := GeminiModelAction(path); model != "" || protocol == "gemini" || strings.HasPrefix(m, "gemini-") {
+	if gm, _ := GeminiModelAction(path); gm != "" || protocol == "gemini" || isAntigravityModel(model) {
 		return "antigravity"
 	}
+	m := strings.ToLower(strings.TrimSpace(model))
 	if protocol == "responses" || protocol == "chat" || strings.Contains(path, "responses") || strings.HasPrefix(m, "gpt-") || strings.HasPrefix(m, "o1") || strings.HasPrefix(m, "o3") || strings.HasPrefix(m, "o4") || strings.HasPrefix(m, "codex") {
 		return "openai"
 	}
@@ -85,6 +85,11 @@ func (r *Runtime) PrecheckForPlatform(ctx context.Context, platform string) erro
 		return &DeniedError{"guard_unavailable", 503, 5}
 	}
 	pp := compiled.Policy.Platforms[platform]
+	if platform == "antigravity" && pp != nil && pp.OfficialClientOnly {
+		if err := r.enforceOfficialAGYClient(ctx, s); err != nil {
+			return err
+		}
+	}
 	thresholds := pp.Thresholds
 	for _, kind := range []string{"deny", "taint"} {
 		cs, err := r.Store.Controls(ctx, kind)

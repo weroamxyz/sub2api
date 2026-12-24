@@ -14,6 +14,22 @@ import (
 )
 
 const AnalyzerIsolationHeader = "X-Sub2API-Guard-Analyzer"
+const LocalGuardDeniedHeader = "X-Sub2API-Local-Guard-Denied"
+
+func IsLocalGuardDenied(resp *http.Response) bool {
+	return resp != nil && strings.TrimSpace(firstHeaderValueFold(resp.Header, LocalGuardDeniedHeader)) != ""
+}
+
+func ClearLocalGuardDenied(resp *http.Response) {
+	if resp == nil {
+		return
+	}
+	for key := range resp.Header {
+		if strings.EqualFold(strings.TrimSpace(key), LocalGuardDeniedHeader) {
+			delete(resp.Header, key)
+		}
+	}
+}
 
 // AnalyzerLoopProtection runs before authentication, auditing and scheduling.
 // It also protects deployments whose public origin is unknown or behind a CDN.
@@ -47,7 +63,7 @@ func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
 			groupID = groups[0]
 		}
 		p := r.ResolvePlatform(ctx, groupID, "", "", path)
-		if p != "" && !r.PlatformActive(ctx, p) {
+		if p != "" && !r.PlatformActive(ctx, p) && !r.PlatformActive(ctx, "antigravity") {
 			StripInternalHeaders(c.Request.Header)
 			return true
 		}
@@ -79,12 +95,13 @@ func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
 	if r.ResolvePlatform != nil {
 		platform = r.ResolvePlatform(ctx, s.GroupID, s.Model, s.Protocol, s.Path)
 	}
-	if platform != "" && !r.PlatformActive(ctx, platform) {
+	if platform != "" && !r.PlatformActive(ctx, platform) && !r.PlatformActive(ctx, "antigravity") {
+		StripInternalHeaders(c.Request.Header)
 		return true
 	}
 	c.Request = c.Request.WithContext(WithScope(c.Request.Context(), s))
 	c.Writer = &guardWriter{ResponseWriter: c.Writer, scope: s, ctx: c.Request.Context()}
-	if r.Config.Enabled && c.Request.Method == http.MethodPost {
+	if r.Config.Enabled && c.Request.Method == http.MethodPost && platform != "" && r.PlatformActive(ctx, platform) {
 		if platform != "" {
 			r.Evaluate(c.Request.Context(), s, platform)
 		}
@@ -103,7 +120,7 @@ func Ingress(c *gin.Context, id int64, name string, groups ...*int64) bool {
 			return false
 		}
 	}
-	if c.Request.Method == http.MethodPost {
+	if c.Request.Method == http.MethodPost && platform != "" && r.PlatformActive(ctx, platform) {
 		s.ingressChecked = true
 	}
 	return true

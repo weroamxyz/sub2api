@@ -38,6 +38,18 @@ describe('Guard frontend against real backend handler responses', () => {
     respond(contract.candidate_reject)
     expect(await guardAPI.applyGovernanceAction('candidate_reject','candidate',{reason:'reject candidate',expected_version:1})).toMatchObject({...contract.candidate_reject.data.candidate,policy_version:contract.candidate_reject.data.policy_version})
   })
+  it('preserves unofficial client attribution in the trigger snapshot', async () => {
+    respond(contract.unofficial_event)
+    const event = await guardAPI.getEvent('unofficial')
+    expect(event.event.category).toBe('unofficial_client')
+    respond(contract.unofficial_evidence)
+    const evidence = await guardAPI.getEvidence('unofficial')
+    expect(evidence.snapshot?.trigger?.client).toMatchObject({
+      detected_family: 'CODEX_CLI',
+      source: 'direct_header',
+      assurance: 'direct_header_only',
+    })
+  })
 
   it('reads all five queries with the backend envelope, exact field names and nullable evidence', async () => {
     respond(contract.overview)

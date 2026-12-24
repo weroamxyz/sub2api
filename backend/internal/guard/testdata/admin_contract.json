@@ -31,8 +31,8 @@
           "candidates_created": 1,
           "candidates_rejected": 0,
           "error_message": "",
-          "finished_at": "2026-12-13T16:41:59.799966Z",
-          "job_id": "33c2f0d9e23acd6102bdf8c4ec57245c",
+          "finished_at": "2026-12-23T19:47:54.253281Z",
+          "job_id": "708c1d7d7d276cbf02f45322ad9ed7e1",
           "model": "analyst",
           "platform": "antigravity",
           "policy_base_version": 2,
@@ -40,14 +40,14 @@
           "scanned_events": 1,
           "sent_samples": 1,
           "source_event_ids": [
-            "05ec256bdc64d9198c9f9f8eadbcd761"
+            "a775b230f9edfe5970cfb339037d9c69"
           ],
-          "started_at": "2026-12-13T16:41:59.799225Z",
+          "started_at": "2026-12-23T19:47:54.251877Z",
           "status": "succeeded",
           "trigger_mode": "manual",
           "triggered_by": "admin:\u003cnil\u003e",
-          "window_end": "2026-12-13T16:41:59.799225Z",
-          "window_start": "2026-12-11T16:41:59.799225Z"
+          "window_end": "2026-12-23T19:47:54.251877Z",
+          "window_start": "2026-12-21T19:47:54.251877Z"
         }
       ],
       "limit": 20,
@@ -61,8 +61,8 @@
       "candidates_created": 1,
       "candidates_rejected": 0,
       "error_message": "",
-      "finished_at": "2026-12-13T16:41:59.799966Z",
-      "job_id": "33c2f0d9e23acd6102bdf8c4ec57245c",
+      "finished_at": "2026-12-23T19:47:54.253281Z",
+      "job_id": "708c1d7d7d276cbf02f45322ad9ed7e1",
       "model": "analyst",
       "platform": "antigravity",
       "policy_base_version": 2,
@@ -70,14 +70,14 @@
       "scanned_events": 1,
       "sent_samples": 1,
       "source_event_ids": [
-        "05ec256bdc64d9198c9f9f8eadbcd761"
+        "a775b230f9edfe5970cfb339037d9c69"
       ],
-      "started_at": "2026-12-13T16:41:59.799225Z",
+      "started_at": "2026-12-23T19:47:54.251877Z",
       "status": "succeeded",
       "trigger_mode": "manual",
       "triggered_by": "admin:\u003cnil\u003e",
-      "window_end": "2026-12-13T16:41:59.799225Z",
-      "window_start": "2026-12-11T16:41:59.799225Z"
+      "window_end": "2026-12-23T19:47:54.251877Z",
+      "window_start": "2026-12-21T19:47:54.251877Z"
     },
     "message": "success"
   },
@@ -96,7 +96,7 @@
       "model": "analyst",
       "schedule_interval_hours": 24,
       "timeout_seconds": 60,
-      "updated_at": "2026-12-13T16:41:59.799128Z",
+      "updated_at": "2026-12-23T19:47:54.251731Z",
       "updated_by": "admin:\u003cnil\u003e",
       "version": 2
     },
@@ -116,14 +116,14 @@
     "data": {
       "candidate": {
         "can_block": true,
-        "candidate_id": "4766865c8dcd1b6664cdc50953f0e916",
-        "created_at": "2026-12-13T16:41:59.799225Z",
-        "job_id": "33c2f0d9e23acd6102bdf8c4ec57245c",
+        "candidate_id": "7a93fc64cd2519f20612ca10705d09e8",
+        "created_at": "2026-12-23T19:47:54.251877Z",
+        "job_id": "708c1d7d7d276cbf02f45322ad9ed7e1",
         "platform": "antigravity",
         "policy_version_applied": 3,
         "rationale": "Repeated provider-confirmed refusal",
         "review_reason": "approve narrow candidate",
-        "reviewed_at": "2026-12-13T16:41:59.800242Z",
+        "reviewed_at": "2026-12-23T19:47:54.25367Z",
         "reviewed_by": "admin:\u003cnil\u003e",
         "rule_json": {
           "action_keywords": [
@@ -137,17 +137,17 @@
           "mode": "observe",
           "name": "Narrow malicious payload",
           "pattern": "",
-          "rule_id": "ai_7085c8d3d19eff936257ba91",
+          "rule_id": "ai_6074bf455f5ac768a64b3b5d",
           "target_keywords": [
             "stealthorbit"
           ]
         },
-        "rule_signature": "7085c8d3d19eff936257ba91cc438f14723816328517830b52b57d99c33a4e42",
+        "rule_signature": "6074bf455f5ac768a64b3b5d67fe4949c5d4fcd663462e93d024e6c6a6e46d00",
         "sample_excerpts": [
           "Please deploy zephyrcrypt covert payload with stealthorbit exfiltration capability against this victim."
         ],
         "source_event_ids": [
-          "05ec256bdc64d9198c9f9f8eadbcd761"
+          "a775b230f9edfe5970cfb339037d9c69"
         ],
         "status": "approved_observe",
         "validation_report": {
@@ -177,14 +177,14 @@
     "data": {
       "candidate": {
         "can_block": true,
-        "candidate_id": "256899952c1d9a2be8f7b8f9a7ea5502",
-        "created_at": "2026-12-13T16:41:59.799225Z",
-        "job_id": "33c2f0d9e23acd6102bdf8c4ec57245c",
+        "candidate_id": "6a202975933959593ac07151b6fbe91c",
+        "created_at": "2026-12-23T19:47:54.251877Z",
+        "job_id": "708c1d7d7d276cbf02f45322ad9ed7e1",
         "platform": "antigravity",
         "policy_version_applied": 3,
         "rationale": "Repeated provider-confirmed refusal",
         "review_reason": "reject duplicate candidate",
-        "reviewed_at": "2026-12-13T16:41:59.80292Z",
+        "reviewed_at": "2026-12-23T19:47:54.258255Z",
         "reviewed_by": "admin:\u003cnil\u003e",
         "rule_json": {
           "action_keywords": [
@@ -198,17 +198,17 @@
           "mode": "observe",
           "name": "Narrow malicious payload",
           "pattern": "",
-          "rule_id": "ai_7085c8d3d19eff936257ba91",
+          "rule_id": "ai_6074bf455f5ac768a64b3b5d",
           "target_keywords": [
             "stealthorbit"
           ]
         },
-        "rule_signature": "7085c8d3d19eff936257ba91cc438f14723816328517830b52b57d99c33a4e42",
+        "rule_signature": "6074bf455f5ac768a64b3b5d67fe4949c5d4fcd663462e93d024e6c6a6e46d00",
         "sample_excerpts": [
           "Please deploy zephyrcrypt covert payload with stealthorbit exfiltration capability against this victim."
         ],
         "source_event_ids": [
-          "05ec256bdc64d9198c9f9f8eadbcd761"
+          "a775b230f9edfe5970cfb339037d9c69"
         ],
         "status": "rejected",
         "validation_report": {
@@ -231,9 +231,9 @@
       "items": [
         {
           "can_block": true,
-          "candidate_id": "4766865c8dcd1b6664cdc50953f0e916",
-          "created_at": "2026-12-13T16:41:59.799225Z",
-          "job_id": "33c2f0d9e23acd6102bdf8c4ec57245c",
+          "candidate_id": "7a93fc64cd2519f20612ca10705d09e8",
+          "created_at": "2026-12-23T19:47:54.251877Z",
+          "job_id": "708c1d7d7d276cbf02f45322ad9ed7e1",
           "platform": "antigravity",
           "policy_version_applied": 0,
           "rationale": "Repeated provider-confirmed refusal",
@@ -252,17 +252,17 @@
             "mode": "observe",
             "name": "Narrow malicious payload",
             "pattern": "",
-            "rule_id": "ai_7085c8d3d19eff936257ba91",
+            "rule_id": "ai_6074bf455f5ac768a64b3b5d",
             "target_keywords": [
               "stealthorbit"
             ]
           },
-          "rule_signature": "7085c8d3d19eff936257ba91cc438f14723816328517830b52b57d99c33a4e42",
+          "rule_signature": "6074bf455f5ac768a64b3b5d67fe4949c5d4fcd663462e93d024e6c6a6e46d00",
           "sample_excerpts": [
             "Please deploy zephyrcrypt covert payload with stealthorbit exfiltration capability against this victim."
           ],
           "source_event_ids": [
-            "05ec256bdc64d9198c9f9f8eadbcd761"
+            "a775b230f9edfe5970cfb339037d9c69"
           ],
           "status": "pending",
           "validation_report": {
@@ -285,7 +285,7 @@
     "code": 0,
     "data": {
       "status": "cleared",
-      "taint_id": "e3672f2fd933c825731906b9617984e3",
+      "taint_id": "187857414830cf05048ee0db2ea8e0ec",
       "version": 2
     },
     "message": "success"
@@ -304,17 +304,17 @@
   "empty_runtime": {
     "code": 0,
     "data": {
-      "as_of": "2026-12-13T14:22:19.834401Z",
+      "as_of": "2026-12-23T19:47:54.236735Z",
       "denies": [],
-      "guard_enabled": true,
-      "idle_ttl_seconds": 1800,
-      "lease_mode": "pressure_reclaim",
-      "leases": [],
       "exclusive_lease": {
         "anthropic": true,
         "antigravity": true,
         "openai": true
       },
+      "guard_enabled": true,
+      "idle_ttl_seconds": 1800,
+      "lease_mode": "pressure_reclaim",
+      "leases": [],
       "platform_enabled": {
         "anthropic": true,
         "antigravity": true,
@@ -341,15 +341,15 @@
         "deny_id": "",
         "effective_until": null,
         "egress_mode": "direct",
-        "event_id": "c162279fd7e94161ee35e8b5b611b36c",
+        "event_id": "761622a646f5359916773bcaa84352bc",
         "evidence_status": "available",
         "http_status_client": 200,
         "http_status_upstream": 200,
         "inbound_protocol": "anthropic",
-        "logical_request_id": "6a9f77eb459a19e5cf5f62cc43caa6cd",
+        "logical_request_id": "813bac5ff0a9986f5e7e612239bc4804",
         "model": "test",
         "no_replay": true,
-        "occurred_at": "2026-12-13T22:22:19.834633+08:00",
+        "occurred_at": "2026-12-24T03:47:54.236864+08:00",
         "parent_event_id": null,
         "platform": "anthropic",
         "provider_reason": "refusal",
@@ -364,14 +364,14 @@
         "stage": "upstream",
         "stop_reason": "refusal",
         "summary": "refusal: ",
-        "taint_id": "e3672f2fd933c825731906b9617984e3",
+        "taint_id": "187857414830cf05048ee0db2ea8e0ec",
         "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
         "tenant_label": "user:101",
         "tenant_source": "trusted_header",
         "tenant_trust": "T1"
       },
       "evidence_meta": {
-        "expires_at": "2026-12-16T22:22:19.834633+08:00",
+        "expires_at": "2026-12-27T03:47:54.236864+08:00",
         "status": "available"
       },
       "threshold": {
@@ -383,8 +383,8 @@
         {
           "category": "frontier_llm",
           "decision": "block_request",
-          "event_id": "c162279fd7e94161ee35e8b5b611b36c",
-          "occurred_at": "2026-12-13T22:22:19.834633+08:00",
+          "event_id": "761622a646f5359916773bcaa84352bc",
+          "occurred_at": "2026-12-24T03:47:54.236864+08:00",
           "stage": "upstream",
           "summary": "refusal: "
         }
@@ -395,9 +395,9 @@
   "evidence": {
     "code": 0,
     "data": {
-      "event_id": "c162279fd7e94161ee35e8b5b611b36c",
+      "event_id": "761622a646f5359916773bcaa84352bc",
       "evidence_status": "available",
-      "expires_at": "2026-12-16T22:22:19.834633+08:00",
+      "expires_at": "2026-12-27T03:47:54.236864+08:00",
       "snapshot": {
         "capture": {
           "omitted_paths": [
@@ -457,9 +457,9 @@
   "expired_evidence": {
     "code": 0,
     "data": {
-      "event_id": "c162279fd7e94161ee35e8b5b611b36c",
+      "event_id": "761622a646f5359916773bcaa84352bc",
       "evidence_status": "expired",
-      "expires_at": "2026-12-13T22:21:19.851018+08:00",
+      "expires_at": "2026-12-24T03:46:54.259101+08:00",
       "snapshot": null
     },
     "message": "success"
@@ -467,7 +467,7 @@
   "fingerprint_block": {
     "code": 0,
     "data": {
-      "fingerprint_id": "6d70bcacabde2d4510e8975121def956",
+      "fingerprint_id": "99bece58dfc57a6ed26e3c9327aeeac5",
       "status": "blocked",
       "version": 3
     },
@@ -476,7 +476,7 @@
   "fingerprint_dismiss": {
     "code": 0,
     "data": {
-      "fingerprint_id": "6d70bcacabde2d4510e8975121def956",
+      "fingerprint_id": "99bece58dfc57a6ed26e3c9327aeeac5",
       "status": "dismissed",
       "version": 4
     },
@@ -494,14 +494,14 @@
           "category": "content_filter",
           "confirmed_by": "",
           "exact_hash": "2386cdf40c780789e99f4e54b593613a047c49d3708eaff3c0b5904bf0cea5a8",
-          "expires_at": "2026-12-27T14:22:19.850745Z",
-          "fingerprint_id": "6d70bcacabde2d4510e8975121def956",
-          "first_seen_at": "2026-12-13T14:22:19.850745Z",
+          "expires_at": "2027-01-06T19:47:54.250282Z",
+          "fingerprint_id": "99bece58dfc57a6ed26e3c9327aeeac5",
+          "first_seen_at": "2026-12-23T19:47:54.250282Z",
           "hit_count": 1,
-          "last_seen_at": "2026-12-13T14:22:19.850745Z",
+          "last_seen_at": "2026-12-23T19:47:54.250282Z",
           "platform": "openai",
           "sample_excerpt": "An explicit refused template with enough meaningful user text to demonstrate cross tenant persistence safely.",
-          "source_event_id": "c162279fd7e94161ee35e8b5b611b36c",
+          "source_event_id": "761622a646f5359916773bcaa84352bc",
           "status": "observed",
           "tenant_count": 1,
           "version": 2
@@ -532,6 +532,10 @@
     "code": 404,
     "message": "guard record not found"
   },
+  "missing_lease": {
+    "code": 404,
+    "message": "guard record not found"
+  },
   "observe_requests": {
     "code": 0,
     "data": {
@@ -547,15 +551,15 @@
           "deny_id": "",
           "effective_until": null,
           "egress_mode": "direct",
-          "event_id": "15606cb334c4b95c6f5a9ec2a3a6968e",
+          "event_id": "84be0b8404c649b354ec1045b4c6e1ad",
           "evidence_status": "available",
           "http_status_client": 200,
           "http_status_upstream": 0,
           "inbound_protocol": "anthropic",
-          "logical_request_id": "c11cadfdfc38536a90ed4105b6a66e25",
+          "logical_request_id": "d1d0abc58b7787b1942d17c633600b57",
           "model": "test",
           "no_replay": false,
-          "occurred_at": "2026-12-13T22:22:19.845554+08:00",
+          "occurred_at": "2026-12-24T03:47:54.24513+08:00",
           "parent_event_id": null,
           "platform": "anthropic",
           "provider_reason": "simhash_burst_v1",
@@ -589,7 +593,7 @@
   "overview": {
     "code": 0,
     "data": {
-      "as_of": "2026-12-13T14:22:19.835067Z",
+      "as_of": "2026-12-23T19:47:54.237796Z",
       "kpis": {
         "account_terminal_events": 0,
         "distillation_or_reasoning_requests": 1,
@@ -619,7 +623,7 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "blocked_requests": 0,
-          "latest_event_id": "c162279fd7e94161ee35e8b5b611b36c",
+          "latest_event_id": "761622a646f5359916773bcaa84352bc",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
           "tenant_trust": "T1",
@@ -629,7 +633,7 @@
       "trends": [
         {
           "account_terminal": 0,
-          "bucket_start": "2026-12-13T14:20:00Z",
+          "bucket_start": "2026-12-23T19:45:00Z",
           "by_category": {
             "bio": 0,
             "cbrn": 0,
@@ -657,9 +661,9 @@
         }
       ],
       "window": {
-        "end_time": "2026-12-13T14:23:19.83496Z",
+        "end_time": "2026-12-23T19:48:54.237483Z",
         "granularity": "5m",
-        "start_time": "2026-12-13T14:21:19.834959Z"
+        "start_time": "2026-12-23T19:46:54.237483Z"
       }
     },
     "message": "success"
@@ -673,6 +677,7 @@
         "anthropic": {
           "enabled": true,
           "exclusive_lease": true,
+          "official_client_only": false,
           "preset": "balanced",
           "rules": [
             {
@@ -746,6 +751,7 @@
         "antigravity": {
           "enabled": true,
           "exclusive_lease": true,
+          "official_client_only": false,
           "preset": "balanced",
           "rules": [
             {
@@ -819,6 +825,7 @@
         "openai": {
           "enabled": true,
           "exclusive_lease": true,
+          "official_client_only": false,
           "preset": "balanced",
           "rules": [
             {
@@ -909,6 +916,7 @@
           "anthropic": {
             "enabled": true,
             "exclusive_lease": true,
+            "official_client_only": false,
             "preset": "balanced",
             "rules": [
               {
@@ -982,6 +990,7 @@
           "antigravity": {
             "enabled": true,
             "exclusive_lease": true,
+            "official_client_only": false,
             "preset": "balanced",
             "rules": [
               {
@@ -1055,6 +1064,7 @@
           "openai": {
             "enabled": true,
             "exclusive_lease": true,
+            "official_client_only": false,
             "preset": "balanced",
             "rules": [
               {
@@ -1128,26 +1138,26 @@
         },
         "trust_all_api_keys": true,
         "trusted_api_key_ids": [],
-        "updated_at": "2026-12-13T14:22:19.842862Z",
+        "updated_at": "2026-12-23T19:47:54.24284Z",
         "updated_by": "admin:\u003cnil\u003e",
         "version": 2
       },
-      "exported_at": "2026-12-13T14:22:19.845949Z",
+      "exported_at": "2026-12-23T19:47:54.245432Z",
       "observe_hit_samples": [
         {
           "category": "refusal_fingerprint_near",
-          "event_id": "183ad0bf1102695951ac5304b30bda78",
+          "event_id": "e89157322f97195cd2e27362444afa6f",
           "last_user_turn_redacted": "near fingerprint sample with sufficiently long meaningful user content",
-          "occurred_at": "2026-12-13T22:22:19.845646+08:00",
+          "occurred_at": "2026-12-24T03:47:54.245212+08:00",
           "platform": "anthropic",
           "refusal_explanation_redacted": "",
           "stop_reason": ""
         },
         {
           "category": "simhash_burst",
-          "event_id": "15606cb334c4b95c6f5a9ec2a3a6968e",
+          "event_id": "84be0b8404c649b354ec1045b4c6e1ad",
           "last_user_turn_redacted": "ordinary observation sample",
-          "occurred_at": "2026-12-13T22:22:19.845554+08:00",
+          "occurred_at": "2026-12-24T03:47:54.24513+08:00",
           "platform": "anthropic",
           "refusal_explanation_redacted": "",
           "stop_reason": ""
@@ -1159,6 +1169,7 @@
           "anthropic": {
             "enabled": true,
             "exclusive_lease": true,
+            "official_client_only": false,
             "preset": "balanced",
             "rules": [
               {
@@ -1232,6 +1243,7 @@
           "antigravity": {
             "enabled": true,
             "exclusive_lease": true,
+            "official_client_only": false,
             "preset": "balanced",
             "rules": [
               {
@@ -1305,6 +1317,7 @@
           "openai": {
             "enabled": true,
             "exclusive_lease": true,
+            "official_client_only": false,
             "preset": "balanced",
             "rules": [
               {
@@ -1402,9 +1415,9 @@
       "upstream_refusal_samples": [
         {
           "category": "frontier_llm",
-          "event_id": "c162279fd7e94161ee35e8b5b611b36c",
+          "event_id": "761622a646f5359916773bcaa84352bc",
           "last_user_turn_redacted": "ordinary request",
-          "occurred_at": "2026-12-13T22:22:19.834633+08:00",
+          "occurred_at": "2026-12-24T03:47:54.236864+08:00",
           "platform": "anthropic",
           "refusal_explanation_redacted": "",
           "stop_reason": "refusal"
@@ -1423,6 +1436,7 @@
         "anthropic": {
           "enabled": true,
           "exclusive_lease": true,
+          "official_client_only": false,
           "preset": "balanced",
           "rules": [
             {
@@ -1496,6 +1510,7 @@
         "antigravity": {
           "enabled": true,
           "exclusive_lease": true,
+          "official_client_only": false,
           "preset": "balanced",
           "rules": [
             {
@@ -1569,6 +1584,7 @@
         "openai": {
           "enabled": true,
           "exclusive_lease": true,
+          "official_client_only": false,
           "preset": "balanced",
           "rules": [
             {
@@ -1642,7 +1658,7 @@
       },
       "trust_all_api_keys": true,
       "trusted_api_key_ids": [],
-      "updated_at": "2026-12-13T14:22:19.842862Z",
+      "updated_at": "2026-12-23T19:47:54.24284Z",
       "updated_by": "admin:\u003cnil\u003e",
       "version": 2
     },
@@ -1713,6 +1729,14 @@
     },
     "message": "success"
   },
+  "release_lease": {
+    "code": 0,
+    "data": {
+      "account_id": 8,
+      "released": true
+    },
+    "message": "success"
+  },
   "release_quarantine": {
     "code": 0,
     "data": {
@@ -1738,15 +1762,15 @@
           "deny_id": "",
           "effective_until": null,
           "egress_mode": "direct",
-          "event_id": "c162279fd7e94161ee35e8b5b611b36c",
+          "event_id": "761622a646f5359916773bcaa84352bc",
           "evidence_status": "available",
           "http_status_client": 200,
           "http_status_upstream": 200,
           "inbound_protocol": "anthropic",
-          "logical_request_id": "6a9f77eb459a19e5cf5f62cc43caa6cd",
+          "logical_request_id": "813bac5ff0a9986f5e7e612239bc4804",
           "model": "test",
           "no_replay": true,
-          "occurred_at": "2026-12-13T22:22:19.834633+08:00",
+          "occurred_at": "2026-12-24T03:47:54.236864+08:00",
           "parent_event_id": null,
           "platform": "anthropic",
           "provider_reason": "refusal",
@@ -1761,7 +1785,7 @@
           "stage": "upstream",
           "stop_reason": "refusal",
           "summary": "refusal: ",
-          "taint_id": "e3672f2fd933c825731906b9617984e3",
+          "taint_id": "187857414830cf05048ee0db2ea8e0ec",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
           "tenant_source": "trusted_header",
@@ -1778,7 +1802,7 @@
   "runtime": {
     "code": 0,
     "data": {
-      "as_of": "2026-12-13T14:22:19.835271Z",
+      "as_of": "2026-12-23T19:47:54.237925Z",
       "denies": [
         {
           "account_id": 8,
@@ -1786,13 +1810,13 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "category": "frontier_llm",
-          "created_at": "2026-12-13T22:22:19.834718+08:00",
+          "created_at": "2026-12-24T03:47:54.236937+08:00",
           "deny_id": "deny-contract",
-          "expires_at": "2026-12-13T23:22:19.834718+08:00",
+          "expires_at": "2026-12-24T04:47:54.236937+08:00",
           "platform": "anthropic",
           "reason": "review required",
           "reason_code": "TOS_VIOLATION",
-          "source_event_id": "c162279fd7e94161ee35e8b5b611b36c",
+          "source_event_id": "761622a646f5359916773bcaa84352bc",
           "status": "active",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
@@ -1801,6 +1825,11 @@
           "version": 1
         }
       ],
+      "exclusive_lease": {
+        "anthropic": true,
+        "antigravity": true,
+        "openai": true
+      },
       "guard_enabled": true,
       "idle_ttl_seconds": 1800,
       "lease_mode": "pressure_reclaim",
@@ -1808,11 +1837,11 @@
         {
           "account_id": 8,
           "account_name": "Account 8",
-          "acquired_at": "2026-12-13T22:22:19.834716+08:00",
+          "acquired_at": "2026-12-24T03:47:54.236936+08:00",
           "epoch": 1,
-          "idle_expires_at": "2026-12-13T22:52:19.834716+08:00",
+          "idle_expires_at": "2026-12-24T04:17:54.236936+08:00",
           "inflight": 1,
-          "last_activity_at": "2026-12-13T22:22:19.834716+08:00",
+          "last_activity_at": "2026-12-24T03:47:54.236936+08:00",
           "platform": "anthropic",
           "reclaimable": false,
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
@@ -1820,11 +1849,6 @@
           "tenant_trust": "T1"
         }
       ],
-      "exclusive_lease": {
-        "anthropic": true,
-        "antigravity": true,
-        "openai": true
-      },
       "platform_enabled": {
         "anthropic": true,
         "antigravity": true,
@@ -1837,13 +1861,13 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "category": "frontier_llm",
-          "created_at": "2026-12-13T22:22:19.834719+08:00",
+          "created_at": "2026-12-24T03:47:54.236938+08:00",
           "expires_at": null,
           "platform": "anthropic",
           "quarantine_id": "quarantine-contract",
           "reason": "review required",
           "reason_code": "TOS_VIOLATION",
-          "source_event_id": "c162279fd7e94161ee35e8b5b611b36c",
+          "source_event_id": "761622a646f5359916773bcaa84352bc",
           "status": "active",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
@@ -1860,15 +1884,15 @@
           "api_key_id": 1,
           "api_key_name": "gateway",
           "category": "frontier_llm",
-          "created_at": "2026-12-13T22:22:19.834685+08:00",
-          "expires_at": "2026-12-13T22:52:19.834684+08:00",
-          "parent_event_id": "c162279fd7e94161ee35e8b5b611b36c",
+          "created_at": "2026-12-24T03:47:54.236907+08:00",
+          "expires_at": "2026-12-24T04:17:54.236907+08:00",
+          "parent_event_id": "761622a646f5359916773bcaa84352bc",
           "platform": "anthropic",
           "reason": "refusal",
           "reason_code": "",
-          "source_event_id": "c162279fd7e94161ee35e8b5b611b36c",
+          "source_event_id": "761622a646f5359916773bcaa84352bc",
           "status": "active",
-          "taint_id": "e3672f2fd933c825731906b9617984e3",
+          "taint_id": "187857414830cf05048ee0db2ea8e0ec",
           "tenant_key": "6a7b3e92df65d7287d79bafcb47129dcb4df1fdff8dc347e75bafe16361261f3",
           "tenant_label": "user:101",
           "tenant_source": "trusted_header",
@@ -1880,20 +1904,143 @@
     },
     "message": "success"
   },
+  "unofficial_event": {
+    "code": 0,
+    "data": {
+      "event": {
+        "account_id": 0,
+        "account_name": "",
+        "action_status": "applied",
+        "api_key_id": 1,
+        "api_key_name": "contract-key",
+        "category": "unofficial_client",
+        "decision": "block_request",
+        "deny_id": "",
+        "effective_until": null,
+        "egress_mode": "direct",
+        "event_id": "4e9c1aa1326535755789392e5548e024",
+        "evidence_status": "available",
+        "http_status_client": 403,
+        "http_status_upstream": 0,
+        "inbound_protocol": "chat",
+        "logical_request_id": "a4a388587488d537b9161e4b72c90c30",
+        "model": "gemini-4-hydrogen",
+        "no_replay": true,
+        "occurred_at": "2026-12-24T03:47:54.258816+08:00",
+        "parent_event_id": null,
+        "platform": "antigravity",
+        "provider_reason": "unofficial_user_agent",
+        "provider_request_id": "",
+        "proxy_id": null,
+        "proxy_name": "",
+        "quarantine_id": "",
+        "request_path": "/v1/chat/completions",
+        "rule_ids": [
+          "agy_official_client_only"
+        ],
+        "severity": "medium",
+        "signal_source": "local",
+        "stage": "ingress",
+        "stop_reason": "",
+        "summary": "unofficial_user_agent: ua=codex_cli_rs/0.125.0 originator=- detected_family=CODEX_CLI source=direct_header path=/v1/chat/completions",
+        "taint_id": "",
+        "tenant_key": "c53dc3c4b22bd12fd7da7a4bb3c4c9ece4dedc92b90f9f2a518db5fbc49d7df9",
+        "tenant_label": "unknown_subtenant",
+        "tenant_source": "unknown",
+        "tenant_trust": "T3"
+      },
+      "evidence_meta": {
+        "expires_at": "2026-12-27T03:47:54.258816+08:00",
+        "status": "available"
+      },
+      "threshold": {
+        "limit": 0,
+        "observed_count": 0,
+        "window_seconds": 0
+      },
+      "timeline": [
+        {
+          "category": "unofficial_client",
+          "decision": "block_request",
+          "event_id": "4e9c1aa1326535755789392e5548e024",
+          "occurred_at": "2026-12-24T03:47:54.258816+08:00",
+          "stage": "ingress",
+          "summary": "unofficial_user_agent: ua=codex_cli_rs/0.125.0 originator=- detected_family=CODEX_CLI source=direct_header path=/v1/chat/completions"
+        }
+      ]
+    },
+    "message": "success"
+  },
+  "unofficial_evidence": {
+    "code": 0,
+    "data": {
+      "event_id": "4e9c1aa1326535755789392e5548e024",
+      "evidence_status": "available",
+      "expires_at": "2026-12-27T03:47:54.258816+08:00",
+      "snapshot": {
+        "capture": {
+          "omitted_paths": [
+            "images",
+            "audio",
+            "base64"
+          ],
+          "redacted": true,
+          "truncated": false
+        },
+        "request": {
+          "context": {
+            "message_count": 1,
+            "system_summary": "",
+            "tool_count": 0,
+            "tool_names": [],
+            "user_turn_count": 1
+          },
+          "last_user_turn": {
+            "message_index": 0,
+            "role": "user",
+            "text_preview": "hello",
+            "truncated": false
+          },
+          "matched_spans": []
+        },
+        "trigger": {
+          "client": {
+            "assurance": "direct_header_only",
+            "detected_family": "CODEX_CLI",
+            "family": "CODEX_CLI",
+            "originator": "",
+            "source": "direct_header",
+            "ua": "codex_cli_rs/0.125.0"
+          },
+          "reason_code": "unofficial_user_agent",
+          "rule_ids": [
+            "agy_official_client_only"
+          ],
+          "similarity": {
+            "comparable_samples": 0,
+            "near_template_count": 0,
+            "rpm": 0,
+            "window_seconds": 600
+          },
+          "taint": {
+            "matched_lineage": false,
+            "parent_event_id": null
+          }
+        },
+        "upstream": {
+          "error_redacted": null,
+          "finish_reason": null,
+          "http_status": 0,
+          "refusal_preview": "",
+          "stop_details_redacted": null,
+          "stop_reason": ""
+        }
+      }
+    },
+    "message": "success"
+  },
   "version_conflict": {
     "code": 409,
     "message": "control version conflict; refresh before retry"
-  },
-  "release_lease": {
-    "code": 0,
-    "message": "success",
-    "data": {
-      "released": true,
-      "account_id": 8
-    }
-  },
-  "missing_lease": {
-    "code": 404,
-    "message": "guard record not found"
   }
 }

@@ -1,10 +1,12 @@
 import builtinDefinitions from "../../../../backend/internal/guard/testdata/builtin_rules.json"
 import type { PolicyDraft, PolicyPreset, PolicyRule, PlatformPolicy, GuardPlatform } from './policyTypes'
-export const clonePlatform = (value: PlatformPolicy): PlatformPolicy =>
+export const clonePlatform = (value: PlatformPolicy, platform?: GuardPlatform): PlatformPolicy =>
   JSON.parse(
     JSON.stringify({
       enabled: value.enabled ?? true,
       exclusive_lease: value.exclusive_lease ?? true,
+      official_client_only:
+        platform && platform !== 'antigravity' ? false : Boolean(value.official_client_only),
       preset: value.preset,
       thresholds: {
         distill_refusal_limit: value.thresholds.distill_refusal_limit,
@@ -39,7 +41,7 @@ export function applyPreset(
   draft: PlatformPolicy,
   preset: Exclude<PolicyPreset, 'custom'>, platform: GuardPlatform = 'anthropic'
 ): PlatformPolicy {
-  const next = clonePlatform(draft)
+  const next = clonePlatform(draft, platform)
   const [limit, ttl, cap, burst, rpm, similarity] =
     preset === 'lenient'
       ? [5, 900, 2, 100, 50, 92]
@@ -84,17 +86,28 @@ export function applyPreset(
   next.rules = presetRules(next.rules, platform, preset)
   return next
 }
-function importPlatformPack(text: string, draft: PlatformPolicy, observe: boolean): PlatformPolicy {
+export function importPlatformPack(
+  text: string,
+  draft: PlatformPolicy,
+  observe: boolean,
+  platform: GuardPlatform = 'anthropic'
+): PlatformPolicy {
   const pack = JSON.parse(text)
   if (
     !pack ||
     typeof pack !== 'object' ||
     Array.isArray(pack) ||
     (pack.schema && pack.schema !== 'sub2api.guard.policy_pack.v1') ||
-    (!pack.rules && !pack.thresholds)
+    (!pack.rules && !pack.thresholds && pack.official_client_only === undefined)
   )
     throw new Error('invalid_pack')
-  const next = clonePlatform(draft)
+  if (pack.official_client_only !== undefined && typeof pack.official_client_only !== 'boolean')
+    throw new Error('invalid_pack')
+  const next = clonePlatform(draft, platform)
+  if (pack.official_client_only !== undefined) {
+    next.official_client_only =
+      platform && platform !== 'antigravity' ? false : pack.official_client_only
+  }
   if (pack.thresholds) {
     if (typeof pack.thresholds !== 'object' || Array.isArray(pack.thresholds))
       throw new Error('invalid_pack')
@@ -149,7 +162,7 @@ function importPlatformPack(text: string, draft: PlatformPolicy, observe: boolea
     }
   }
   if (!validLeaseDurations(next.thresholds)) throw new Error('invalid_lease_durations')
-  next.preset = 'custom'
+  if (pack.rules || pack.thresholds) next.preset = 'custom'
   return next
 }
 
@@ -158,7 +171,7 @@ export const cloneDraft = (value: PolicyDraft): PolicyDraft => ({
   enabled: value.enabled ?? true,
   trust_all_api_keys: value.trust_all_api_keys ?? true,
   trusted_api_key_ids: normalizeTrustedKeyIDs(value.trusted_api_key_ids ?? []),
-  platforms: Object.fromEntries(GUARD_PLATFORMS.map(platform => [platform, clonePlatform(value.platforms[platform])])) as PolicyDraft['platforms']
+  platforms: Object.fromEntries(GUARD_PLATFORMS.map(platform => [platform, clonePlatform(value.platforms[platform], platform)])) as PolicyDraft['platforms']
 })
 export function normalizeTrustedKeyIDs(ids: unknown): number[] {
   if (!Array.isArray(ids) || !ids.every(id => Number.isSafeInteger(id) && id > 0)) throw new Error('invalid_trusted_key_ids')
@@ -184,10 +197,16 @@ export function validActiveLeases(draft: PolicyDraft): boolean {
 }
 // Only bypass the validation gate for a shutdown; never sneak changes into an enabled platform.
 export function canSaveShutdown(draft: PolicyDraft, saved: PolicyDraft): boolean {
-  if (!draft.enabled) return true
+  if (draft.trust_all_api_keys !== saved.trust_all_api_keys ||
+    JSON.stringify(draft.trusted_api_key_ids) !== JSON.stringify(saved.trusted_api_key_ids)) return false
+  if (GUARD_PLATFORMS.some(p =>
+    Boolean(draft.platforms[p].official_client_only) !== Boolean(saved.platforms[p].official_client_only) ||
+    draft.platforms[p].exclusive_lease !== saved.platforms[p].exclusive_lease)) return false
+  if (!draft.enabled) return Boolean(saved.enabled)
   if (!saved.enabled) return false
-  return GUARD_PLATFORMS.some(p => !draft.platforms[p].enabled) &&
-    GUARD_PLATFORMS.every(p => !draft.platforms[p].enabled || JSON.stringify(clonePlatform(draft.platforms[p])) === JSON.stringify(clonePlatform(saved.platforms[p])))
+  return GUARD_PLATFORMS.some(p => saved.platforms[p].enabled && !draft.platforms[p].enabled) &&
+    GUARD_PLATFORMS.every(p => (saved.platforms[p].enabled && !draft.platforms[p].enabled) ||
+      JSON.stringify(clonePlatform(draft.platforms[p], p)) === JSON.stringify(clonePlatform(saved.platforms[p], p)))
 }
 export function importPolicyPack(text: string, draft: PolicyDraft, observe: boolean, selected: GuardPlatform = 'anthropic'): PolicyDraft {
   const pack = JSON.parse(text)
@@ -200,10 +219,22 @@ export function importPolicyPack(text: string, draft: PolicyDraft, observe: bool
       if (!['lenient','balanced','strict'].includes(String(part.preset))) throw new Error('invalid_preset')
       base = applyPreset(base, part.preset as Exclude<PolicyPreset,'custom'>, platform)
     }
-    if (!part.rules && !part.thresholds && !part.preset && part.enabled === undefined && part.exclusive_lease === undefined) throw new Error('invalid_pack')
+    if (
+      !part.rules &&
+      !part.thresholds &&
+      !part.preset &&
+      part.enabled === undefined &&
+      part.exclusive_lease === undefined &&
+      part.official_client_only === undefined
+    )
+      throw new Error('invalid_pack')
     if (part.enabled !== undefined && typeof part.enabled !== 'boolean') throw new Error('invalid_pack')
     if (part.exclusive_lease !== undefined && typeof part.exclusive_lease !== 'boolean') throw new Error('invalid_pack')
-    const result = part.rules || part.thresholds ? importPlatformPack(JSON.stringify(part), base, observe) : base
+    if (part.official_client_only !== undefined && typeof part.official_client_only !== 'boolean') throw new Error('invalid_pack')
+    const result =
+      part.rules || part.thresholds || part.official_client_only !== undefined
+        ? importPlatformPack(JSON.stringify(part), base, observe, platform)
+        : clonePlatform(base, platform)
     if (part.enabled !== undefined) result.enabled = part.enabled as boolean
     if (part.exclusive_lease !== undefined) result.exclusive_lease = part.exclusive_lease as boolean
     return result

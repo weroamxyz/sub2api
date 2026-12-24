@@ -595,6 +595,36 @@ func TestNormalizeOpsPersistentUserAgentBoundsAndPreservesUTF8(t *testing.T) {
 	require.NotContains(t, got, "b")
 }
 
+func TestNormalizeOpsPersistentUserAgentRedactsCredentialFragments(t *testing.T) {
+	cases := []string{
+		"client Bearer\tsecret-token",
+		"client eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature",
+		"client password=super-secret",
+		"client ya29.a0AfH6SMBxSecretOAuth",
+	}
+	for _, input := range cases {
+		got := normalizeOpsPersistentUserAgent(input)
+		require.NotContains(t, got, "secret-token")
+		require.NotContains(t, got, "eyJhbGciOiJIUzI1NiJ9")
+		require.NotContains(t, got, "super-secret")
+		require.NotContains(t, got, "ya29.a0AfH6SMBxSecretOAuth")
+	}
+}
+
+func TestNormalizeOpsPersistentUserAgentRedactsTruncatedCredentialTail(t *testing.T) {
+	prefix := strings.Repeat("x", opsErrorLogMaxUserAgentBytes-16)
+	for _, input := range []string{
+		prefix + " Bearer secret-token-that-is-truncated",
+		prefix + " password=secret-value-that-is-truncated",
+		prefix + " eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature-that-is-truncated",
+	} {
+		got := normalizeOpsPersistentUserAgent(input)
+		require.NotContains(t, got, "secret-token")
+		require.NotContains(t, got, "secret-value")
+		require.NotContains(t, got, "eyJhbGciOiJIUzI1NiJ9")
+	}
+}
+
 // 就地(in-band) SSE 错误挂在已固化的 HTTP 200 流上：wire 状态码为 200，
 // 常规 status>=400 采集路径不会触发。logOpsStreamError 必须据 MarkOpsStreamError
 // 补记一条错误日志，且用 IntendedStatus(429) 分级、StatusCode 仍记 wire 的 200。

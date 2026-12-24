@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -20,6 +21,29 @@ import (
 	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
 )
+
+func consumeLocalGuardDeniedResponse(resp *http.Response) ([]byte, bool) {
+	if !guard.IsLocalGuardDenied(resp) {
+		return nil, false
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	guard.ClearLocalGuardDenied(resp)
+	return body, true
+}
+
+func consumeLocalGuardDeniedToContext(c *gin.Context, resp *http.Response) (error, bool) {
+	body, ok := consumeLocalGuardDeniedResponse(resp)
+	if !ok {
+		return nil, false
+	}
+	if retryAfter := resp.Header.Get("Retry-After"); retryAfter != "" {
+		c.Header("Retry-After", retryAfter)
+	}
+	c.Data(resp.StatusCode, "application/json", body)
+	MarkResponseCommitted(c)
+	return fmt.Errorf("guard policy rejected request: status=%d", resp.StatusCode), true
+}
 
 const (
 	antigravityStickySessionTTL = time.Hour
@@ -476,6 +500,9 @@ func (s *AntigravityGatewayService) TestConnectionWithPrompt(ctx context.Context
 
 	if result == nil || result.resp == nil {
 		return nil, errors.New("upstream returned empty response")
+	}
+	if body, ok := consumeLocalGuardDeniedResponse(result.resp); ok {
+		return nil, fmt.Errorf("guard policy rejected request: %s", strings.TrimSpace(string(body)))
 	}
 	defer func() { _ = result.resp.Body.Close() }()
 

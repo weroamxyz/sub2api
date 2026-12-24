@@ -40,11 +40,12 @@ type PolicyRule struct {
 	Description    string   `json:"description"`
 }
 type PlatformPolicy struct {
-	Enabled        bool             `json:"enabled"`
-	ExclusiveLease bool             `json:"exclusive_lease"`
-	Preset         string           `json:"preset"`
-	Thresholds     PolicyThresholds `json:"thresholds"`
-	Rules          []PolicyRule     `json:"rules"`
+	Enabled            bool             `json:"enabled"`
+	ExclusiveLease     bool             `json:"exclusive_lease"`
+	OfficialClientOnly bool             `json:"official_client_only"`
+	Preset             string           `json:"preset"`
+	Thresholds         PolicyThresholds `json:"thresholds"`
+	Rules              []PolicyRule     `json:"rules"`
 }
 type Policy struct {
 	TrustAllAPIKeys   bool                       `json:"trust_all_api_keys"`
@@ -95,9 +96,9 @@ func PresetPlatformPolicy(platform, preset string) *PlatformPolicy {
 		if preset == "strict" {
 			t = PolicyThresholds{3, 600, 3600, "observe", 80, 40, 90, "observe", 1, 1800, 180, 1}
 		}
-		return &PlatformPolicy{Enabled: true, ExclusiveLease: true, Preset: preset, Thresholds: t, Rules: builtinRules(platform, preset)}
+		return &PlatformPolicy{Enabled: true, ExclusiveLease: true, OfficialClientOnly: false, Preset: preset, Thresholds: t, Rules: builtinRules(platform, preset)}
 	}
-	return &PlatformPolicy{Enabled: true, ExclusiveLease: true, Preset: preset, Thresholds: t, Rules: builtinRules(platform, preset)}
+	return &PlatformPolicy{Enabled: true, ExclusiveLease: true, OfficialClientOnly: false, Preset: preset, Thresholds: t, Rules: builtinRules(platform, preset)}
 }
 func PresetPolicy(preset string) Policy {
 	p := Policy{Enabled: true, TrustAllAPIKeys: true, TrustedAPIKeyIDs: []int64{}, Version: 1, UpdatedAt: time.Unix(0, 0).UTC(), UpdatedBy: "system", Platforms: map[string]*PlatformPolicy{}, BenignCorpusCount: len(benignCorpus)}
@@ -129,6 +130,9 @@ func compilePolicy(p Policy) (*compiledPolicy, []string) {
 		if pp == nil {
 			errs = append(errs, "missing platform: "+platform)
 			continue
+		}
+		if platform != "antigravity" && pp.OfficialClientOnly {
+			errs = append(errs, platform+": official_client_only is only supported on antigravity")
 		}
 		if pp.Thresholds.MaxAccountsPerTenant < 1 || pp.Thresholds.MaxAccountsPerTenant > 100 {
 			errs = append(errs, platform+": max_accounts_per_tenant out of bounds")
@@ -360,7 +364,7 @@ func (p *Policy) UnmarshalJSON(b []byte) error {
 }
 func (p *PlatformPolicy) UnmarshalJSON(b []byte) error {
 	type plain PlatformPolicy
-	v := plain{Enabled: true, ExclusiveLease: true, Thresholds: PolicyThresholds{IdleTTLSeconds: 1800, ReclaimIdleSeconds: 180, MaxAccountsPerTenant: 1}}
+	v := plain{Enabled: true, ExclusiveLease: true, OfficialClientOnly: false, Thresholds: PolicyThresholds{IdleTTLSeconds: 1800, ReclaimIdleSeconds: 180, MaxAccountsPerTenant: 1}}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
 	}

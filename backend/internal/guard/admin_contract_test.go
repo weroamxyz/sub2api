@@ -180,6 +180,31 @@ func TestAdminFrontendContract(t *testing.T) {
 	request("candidate_reject", "POST", "candidates/"+rejectCandidate.ID+"/reject", `{"reason":"reject duplicate candidate","expected_version":1}`, 200)
 	request("candidate_missing", "POST", "candidates/missing/reject", `{"reason":"review missing candidate","expected_version":1}`, 404)
 	request("missing_event", "GET", "events/missing", "", 404)
+	// Keep one real unofficial-client event in the contract so the frontend can
+	// assert the trigger.client attribution shape returned by the backend.
+	contractPolicy := PresetPolicy("balanced")
+	contractPolicy.Platforms["antigravity"].OfficialClientOnly = true
+	publishPolicy(t, r, contractPolicy)
+	unofficialHeaders := http.Header{"User-Agent": []string{"codex_cli_rs/0.125.0"}}
+	unofficialScope := r.Begin(unofficialHeaders, []byte(`{"model":"gemini-4-hydrogen","messages":[{"role":"user","content":"hello"}]}`), 1, "contract-key", "/v1/chat/completions")
+	unofficialCtx := WithScope(ctx, unofficialScope)
+	if err := r.PrecheckForPlatform(unofficialCtx, "antigravity"); err == nil {
+		t.Fatal("expected unofficial client denial")
+	}
+	unofficialID := ""
+	if events, _, err := r.Store.Events(ctx, Filter{Start: time.Now().Add(-time.Minute), End: time.Now().Add(time.Minute)}, true); err == nil {
+		for _, candidate := range events {
+			if candidate.Category == "unofficial_client" {
+				unofficialID = candidate.ID
+				break
+			}
+		}
+	}
+	if unofficialID == "" {
+		t.Fatal("unofficial client event was not persisted")
+	}
+	request("unofficial_event", "GET", "events/"+unofficialID, "", 200)
+	request("unofficial_evidence", "GET", "events/"+unofficialID+"/evidence", "", 200)
 	event.EvidenceExpiresAt = time.Now().Add(-time.Minute)
 	if err := r.Store.SaveEvent(ctx, event); err != nil {
 		t.Fatal(err)

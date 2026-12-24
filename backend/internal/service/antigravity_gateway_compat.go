@@ -436,6 +436,9 @@ func (s *AntigravityGatewayService) consumeAntigravityCompatResponse(
 	resp *http.Response,
 ) (*ForwardResult, error) {
 	defer func() { _ = resp.Body.Close() }()
+	if deniedErr, ok := consumeLocalGuardDeniedToContext(c, resp); ok {
+		return nil, deniedErr
+	}
 	if resp.StatusCode >= http.StatusBadRequest {
 		return nil, s.handleAntigravityCompatHTTPError(ctx, c, account, call, resp)
 	}

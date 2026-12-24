@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -183,11 +184,21 @@ func TestSwitchIngressDoesNotBufferOrWrap(t *testing.T) {
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
-			c.Request.Body = mustNotRead{}
+			if mode == "global" {
+				c.Request.Body = mustNotRead{}
+			} else {
+				c.Request.Body = io.NopCloser(strings.NewReader(`{"model":"gemini-4-hydrogen","messages":[]}`))
+			}
 			c.Request.Header.Set("X-Sub2API-Tenant-ID", "secret")
 			original := c.Writer
-			if !Ingress(c, 1, "key") || c.Writer != original || FromContext(c.Request.Context()) != nil || c.Request.Header.Get("X-Sub2API-Tenant-ID") != "" {
-				t.Fatal("ingress did not bypass")
+			if !Ingress(c, 1, "key") || c.Request.Header.Get("X-Sub2API-Tenant-ID") != "" {
+				t.Fatal("ingress did not complete")
+			}
+			if mode == "global" && (c.Writer != original || FromContext(c.Request.Context()) != nil) {
+				t.Fatal("globally disabled ingress must bypass")
+			}
+			if mode != "global" && (c.Writer == original || FromContext(c.Request.Context()) == nil) {
+				t.Fatal("AGY fallback must retain scope for disabled non-AGY platform")
 			}
 		})
 	}

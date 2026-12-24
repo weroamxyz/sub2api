@@ -8,6 +8,7 @@ import (
 
 var redactions = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(?:bearer\s+|sk-[a-z0-9_-]*|sk-ant-[a-z0-9_-]*|AIza)[a-z0-9._~+/=-]{8,}`),
+	regexp.MustCompile(`(?i)\bya29\.[A-Za-z0-9._~+/=-]+`),
 	regexp.MustCompile(`eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+`),
 	regexp.MustCompile(`(?i)(?:api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|cookie|password|secret)["']?\s*[:=]\s*["']?[^\s,"'}]+`),
 	regexp.MustCompile(`(?i)(?:/Users/|/home/|[A-Z]:\\Users\\)[^/\\\s"']+`),

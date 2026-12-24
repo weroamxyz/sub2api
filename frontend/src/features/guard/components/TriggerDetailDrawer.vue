@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
                       {{ t(`admin.guard.fields.${field}`) }}
                     </dt>
                     <dd class="mt-1 whitespace-pre-wrap break-all">
-                      {{ event[field] == null ? '—' : String(event[field]) }}
+                      {{ event[field] == null || event[field] === '' ? '—' : String(event[field]) }}
                     </dd>
                   </div>
                 </dl>
@@ -292,7 +292,7 @@ onBeforeUnmount(() => {
                 </div>
                 <template v-if="snapshot">
                   <p
-                    v-if="snapshot.trigger?.similarity"
+                    v-if="snapshot.trigger?.similarity && (event.category === 'simhash_burst' || snapshot.trigger.similarity.comparable_samples > 0 || snapshot.trigger.similarity.near_template_count > 0)"
                     class="rounded-lg bg-violet-50 p-3 text-sm dark:bg-violet-950/30"
                   >
                     {{
@@ -312,6 +312,45 @@ onBeforeUnmount(() => {
                         : t('admin.guard.no')
                     }}
                   </p>
+                  <div
+                    v-if="snapshot.trigger?.client"
+                    class="space-y-2 rounded-xl bg-gray-50 p-4 text-xs dark:bg-dark-800"
+                    data-test="client-attribution"
+                  >
+                    <h4 class="text-sm font-medium">{{ t('admin.guard.clientAttribution') }}</h4>
+                    <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <dt class="text-gray-500 dark:text-gray-400">{{ t('admin.guard.clientFields.ua') }}</dt>
+                        <dd class="mt-1 whitespace-pre-wrap break-all font-mono">
+                          {{ snapshot.trigger.client.ua || '—' }}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt class="text-gray-500 dark:text-gray-400">{{ t('admin.guard.clientFields.originator') }}</dt>
+                        <dd class="mt-1 whitespace-pre-wrap break-all font-mono">
+                          {{ snapshot.trigger.client.originator || '—' }}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt class="text-gray-500 dark:text-gray-400">{{ t('admin.guard.clientFields.family') }}</dt>
+                        <dd class="mt-1 whitespace-pre-wrap break-all">
+                          {{ snapshot.trigger.client.family || snapshot.trigger.client.detected_family || '—' }}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt class="text-gray-500 dark:text-gray-400">{{ t('admin.guard.clientFields.source') }}</dt>
+                        <dd class="mt-1 whitespace-pre-wrap break-all">
+                          {{ snapshot.trigger.client.source || '—' }}
+                        </dd>
+                      </div>
+                      <div class="sm:col-span-2">
+                        <dt class="text-gray-500 dark:text-gray-400">{{ t('admin.guard.clientFields.assurance') }}</dt>
+                        <dd class="mt-1 whitespace-pre-wrap break-all">
+                          {{ snapshot.trigger.client.assurance || '—' }}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
                   <h4 class="text-sm font-medium">{{ t('admin.guard.matchedSpans') }}</h4>
                   <ul class="space-y-2">
                     <li
@@ -325,7 +364,7 @@ onBeforeUnmount(() => {
                       }}</pre>
                     </li>
                   </ul>
-                  <button v-if="snapshot.request?.last_user_turn?.text_preview" class="btn btn-secondary btn-sm" @click="emit('sandbox', snapshot.request.last_user_turn.text_preview, event.platform)">{{ t('admin.guard.policy.sendToSandbox') }}</button>
+                  <button v-if="snapshot.request?.last_user_turn?.text_preview && event.category !== 'unofficial_client'" class="btn btn-secondary btn-sm" @click="emit('sandbox', snapshot.request.last_user_turn.text_preview, event.platform)">{{ t('admin.guard.policy.sendToSandbox') }}</button>
                   <h4 class="text-sm font-medium">{{ t('admin.guard.lastInput') }}</h4>
                   <pre
                     class="rounded-xl bg-gray-50 p-4 text-sm dark:bg-dark-800"

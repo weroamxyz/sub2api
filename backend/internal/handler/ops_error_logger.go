@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strconv"
@@ -18,11 +19,17 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Wei-Shaw/sub2api/internal/guard"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+)
+
+var (
+	opsGoogleOAuthTokenRedaction = regexp.MustCompile(`(?i)\bya29\.[A-Za-z0-9._~+/=-]+`)
+	opsCredentialTailRedaction   = regexp.MustCompile(`(?i)(?:bearer|authorization|api[_-]?key|token|secret|password|cookie|sk-|aiza|ya29\.)\s*[:=]?\s*[^\s,;]+$|(?:eyJ|AIza|ya29\.)[A-Za-z0-9._~+/=-]*$`)
 )
 
 const (
@@ -266,7 +273,15 @@ func enqueueOpsErrorLog(ops *service.OpsService, entry *service.OpsInsertErrorLo
 }
 
 func normalizeOpsPersistentUserAgent(value string) string {
-	return truncateString(strings.TrimSpace(strings.ToValidUTF8(value, "")), opsErrorLogMaxUserAgentBytes)
+	rawTrimmed := strings.TrimSpace(strings.ToValidUTF8(value, ""))
+	wasTruncated := len(rawTrimmed) > opsErrorLogMaxUserAgentBytes
+	value = truncateString(rawTrimmed, opsErrorLogMaxUserAgentBytes)
+	value = guard.Redact(value)
+	value = opsGoogleOAuthTokenRedaction.ReplaceAllString(value, "[REDACTED]")
+	if wasTruncated {
+		value = opsCredentialTailRedaction.ReplaceAllString(value, "[REDACTED]")
+	}
+	return truncateString(value, opsErrorLogMaxUserAgentBytes)
 }
 
 func StopOpsErrorLogWorkers() bool {

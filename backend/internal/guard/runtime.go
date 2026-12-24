@@ -23,6 +23,9 @@ type Scope struct {
 	checked                   map[string]bool
 	precheckMu                sync.Mutex
 	Tenant                    Tenant
+	Client                    ClientSignal
+	clientHeaders             http.Header
+	rawBody                   []byte
 	ID, Path, Protocol, Model string
 	View                      RequestView
 	mu                        sync.Mutex
@@ -181,8 +184,12 @@ func New(c Config, store *Store, rdb *redis.Client) *Runtime {
 func SetDefault(r *Runtime) { defaultRuntime.Store(r) }
 func Default() *Runtime     { return defaultRuntime.Load() }
 func (r *Runtime) Begin(h http.Header, body []byte, id int64, name, path string) *Scope {
-	tenantHeader := h.Get("X-Sub2API-Tenant-ID")
-	t := r.extractTenant(context.Background(), h, body, id, name)
+	ctx := context.Background()
+	trusted := r.isTrustedAPIKey(ctx, id)
+	clientHeaders := cloneClientHeaders(h)
+	clientSignal := snapshotClientSignal(clientHeaders, trusted)
+	tenantHeader := firstHeaderValueFold(h, "X-Sub2API-Tenant-ID")
+	t := r.extractTenant(ctx, h, body, id, name)
 	protocol := "anthropic"
 	geminiModel, _ := GeminiModelAction(path)
 	if geminiModel != "" {
@@ -201,7 +208,7 @@ func (r *Runtime) Begin(h http.Header, body []byte, id int64, name, path string)
 	if protocol == "gemini" {
 		m["model"] = geminiModel
 	}
-	return &Scope{runtime: r, tenantHeader: tenantHeader, Tenant: t, ID: newID(), Path: path, Protocol: protocol, Model: text(m["model"]), View: ViewRequest(body), seen: map[string]bool{}, active: map[int64]int{}, checked: map[string]bool{}}
+	return &Scope{runtime: r, tenantHeader: tenantHeader, Tenant: t, Client: clientSignal, clientHeaders: clientHeaders, rawBody: body, ID: newID(), Path: path, Protocol: protocol, Model: text(m["model"]), View: ViewRequest(body), seen: map[string]bool{}, active: map[int64]int{}, checked: map[string]bool{}}
 }
 func contains(s, x string) bool {
 	for i := 0; i+len(x) <= len(s); i++ {
@@ -213,11 +220,19 @@ func contains(s, x string) bool {
 }
 func (r *Runtime) record(ctx context.Context, s *Scope, a Account, signal Signal, stage, rule, decision string, status int, parent *string) (Event, error) {
 	now := time.Now()
-	e := Event{ID: newID(), OccurredAt: now, LogicalRequestID: s.ID, Platform: a.Platform, InboundProtocol: s.Protocol, RequestPath: s.Path, Model: s.Model, Tenant: s.Tenant, AccountID: a.ID, AccountName: a.Name, ProxyID: a.ProxyID, ProxyName: a.ProxyName, EgressMode: "direct", Stage: stage, SignalSource: a.Platform, Category: signal.Category, ProviderReason: signal.Reason, Severity: "medium", Decision: decision, ActionStatus: "applied", HTTPStatusUpstream: status, StopReason: signal.StopReason, Summary: truncate(Redact(signal.Reason+": "+signal.Explanation), 256), EvidenceStatus: "available", ParentEventID: parent, RuleIDs: []string{}, NoReplay: s.noReplay.Load(), EvidenceExpiresAt: now.Add(r.Config.EvidenceTTL)}
+	s.mu.Lock()
+	scopeID := s.ID
+	protocol := s.Protocol
+	path := s.Path
+	model := s.Model
+	tenant := s.Tenant
+	view := s.View
+	s.mu.Unlock()
+	e := Event{ID: newID(), OccurredAt: now, LogicalRequestID: scopeID, Platform: a.Platform, InboundProtocol: protocol, RequestPath: path, Model: model, Tenant: tenant, AccountID: a.ID, AccountName: a.Name, ProxyID: a.ProxyID, ProxyName: a.ProxyName, EgressMode: "direct", Stage: stage, SignalSource: a.Platform, Category: signal.Category, ProviderReason: signal.Reason, Severity: "medium", Decision: decision, ActionStatus: "applied", HTTPStatusUpstream: status, StopReason: signal.StopReason, Summary: truncate(Redact(signal.Reason+": "+signal.Explanation), 256), EvidenceStatus: "available", ParentEventID: parent, RuleIDs: []string{}, NoReplay: s.noReplay.Load(), EvidenceExpiresAt: now.Add(r.Config.EvidenceTTL)}
 	if e.Platform == "" {
 		e.Platform = s.platform()
 		if e.Platform == "" {
-			e.Platform = InferPlatform(s.Model, s.Protocol, s.Path)
+			e.Platform = InferPlatform(model, protocol, path)
 		}
 		e.SignalSource = "local"
 	}
@@ -236,7 +251,7 @@ func (r *Runtime) record(ctx context.Context, s *Scope, a Account, signal Signal
 	if signal.Terminal || signal.Category == "reasoning_extraction" || signal.Category == "frontier_llm" {
 		e.Severity = "high"
 	}
-	e.Evidence = Evidence(s.View, signal, rule, e.HTTPStatusUpstream, parent)
+	e.Evidence = Evidence(view, signal, rule, e.HTTPStatusUpstream, parent)
 	return e, nil
 }
 func (r *Runtime) Observe(ctx context.Context, a Account, status int, providerID string, signal Signal) {
@@ -250,12 +265,16 @@ func (r *Runtime) Observe(ctx context.Context, a Account, status int, providerID
 	s.noReplay.Store(true)
 	s.mu.Lock()
 	s.Platform = a.Platform
-	defer s.mu.Unlock()
 	key := fmt.Sprintf("%d:%s:%t", a.ID, signal.Category, signal.Terminal)
 	if s.seen[key] {
+		s.mu.Unlock()
 		return
 	}
 	s.seen[key] = true
+	tenant := s.Tenant
+	view := s.View
+	scopeID := s.ID
+	s.mu.Unlock()
 	stage := "upstream"
 	decision := "block_request"
 	if signal.Terminal {
@@ -272,10 +291,10 @@ func (r *Runtime) Observe(ctx context.Context, a Account, status int, providerID
 		} else {
 			e.QuarantineID = c.ID
 		}
-	} else if s.Tenant.Key != "" {
+	} else if tenant.Key != "" {
 		thresholds := r.policyThresholds(a.Platform)
 		until := time.Now().Add(time.Duration(thresholds.DenyTTLSeconds) * time.Second)
-		c := Control{ID: newID(), Kind: "taint", Tenant: s.Tenant, Platform: a.Platform, Category: signal.Category, Reason: signal.Reason, Status: "active", CreatedAt: time.Now(), ExpiresAt: &until, Version: 1, SourceEventID: e.ID, Lineage: append([]string{}, s.View.Lineage...)}
+		c := Control{ID: newID(), Kind: "taint", Tenant: tenant, Platform: a.Platform, Category: signal.Category, Reason: signal.Reason, Status: "active", CreatedAt: time.Now(), ExpiresAt: &until, Version: 1, SourceEventID: e.ID, Lineage: append([]string{}, view.Lineage...)}
 		if err := r.Store.PutControl(ctx, c); err != nil {
 			slog.Error("guard taint persistence failed", "error", err)
 			e.ActionStatus = "partial"
@@ -283,11 +302,11 @@ func (r *Runtime) Observe(ctx context.Context, a Account, status int, providerID
 			e.TaintID = c.ID
 		}
 		if bucket, limit := refusalTier(signal.Category, thresholds.DistillRefusalLimit); bucket != "" {
-			count, err := r.hit(ctx, bucket+":"+a.Platform+":"+s.Tenant.Key, s.ID)
+			count, err := r.hit(ctx, bucket+":"+a.Platform+":"+tenant.Key, scopeID)
 			e.Threshold = Threshold{thresholds.DistillWindowSeconds, count, limit}
 			if err != nil {
 				slog.Error("guard counter failed", "error", err)
-			} else if count >= limit && s.Tenant.Trust != "T3" {
+			} else if count >= limit && tenant.Trust != "T3" {
 				deny := c
 				deny.ID = newID()
 				deny.Kind = "deny"
@@ -303,7 +322,7 @@ func (r *Runtime) Observe(ctx context.Context, a Account, status int, providerID
 		}
 	}
 	if !signal.Terminal {
-		if err := r.Store.ObserveFingerprint(ctx, a.Platform, s.Tenant, s.View.LastText, signal.Category, e.ID); err != nil {
+		if err := r.Store.ObserveFingerprint(ctx, a.Platform, tenant, view.LastText, signal.Category, e.ID); err != nil {
 			slog.Error("guard fingerprint persistence failed", "event_id", e.ID, "error", err)
 			e.ActionStatus = "partial"
 		}

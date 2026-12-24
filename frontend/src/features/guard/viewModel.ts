@@ -43,6 +43,7 @@ export const CATEGORIES = [
   'verify_account',
   'account_suspended',
   'user_disabled',
+  'unofficial_client',
 ] as const
 export const STAGES = ['ingress', 'upstream', 'terminal', 'lease', 'egress'] as const
 export const DECISIONS = ['observe', 'observe_request', 'block_request', 'throttle', 'quarantine_tenant', 'quarantine_account'] as const

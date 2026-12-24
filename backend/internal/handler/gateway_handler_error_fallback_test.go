@@ -4,6 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"sync/atomic"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/guard"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	middleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -219,4 +228,192 @@ func TestGatewayForwardErrorAlreadyCommunicated(t *testing.T) {
 
 		require.False(t, reported)
 	})
+}
+
+// These fixtures only replace external dependencies. HTTP routing, account
+// selection, Antigravity forwarding and Handler error handling remain real.
+type guardDeniedHandlerSnapshot struct {
+	service.SchedulerCache
+	account *service.Account
+}
+
+func (s *guardDeniedHandlerSnapshot) GetSnapshot(context.Context, service.SchedulerBucket) ([]*service.Account, bool, error) {
+	return []*service.Account{s.account}, true, nil
+}
+func (s *guardDeniedHandlerSnapshot) GetAccount(context.Context, int64) (*service.Account, error) {
+	return s.account, nil
+}
+func (s *guardDeniedHandlerSnapshot) UpdateLastUsed(context.Context, map[int64]time.Time) error {
+	return nil
+}
+
+type guardDeniedHandlerGroupRepo struct {
+	service.GroupRepository
+	group *service.Group
+}
+
+func (r *guardDeniedHandlerGroupRepo) GetByID(context.Context, int64) (*service.Group, error) {
+	return r.group, nil
+}
+func (r *guardDeniedHandlerGroupRepo) GetByIDLite(context.Context, int64) (*service.Group, error) {
+	return r.group, nil
+}
+
+type guardDeniedHandlerAccountRepo struct {
+	service.AccountRepository
+	writes atomic.Int64
+}
+
+func (r *guardDeniedHandlerAccountRepo) SetError(context.Context, int64, string) error {
+	r.writes.Add(1)
+	return nil
+}
+func (r *guardDeniedHandlerAccountRepo) SetRateLimited(context.Context, int64, time.Time) error {
+	r.writes.Add(1)
+	return nil
+}
+func (r *guardDeniedHandlerAccountRepo) SetModelRateLimit(context.Context, int64, string, time.Time, ...string) error {
+	r.writes.Add(1)
+	return nil
+}
+func (r *guardDeniedHandlerAccountRepo) SetTempUnschedulable(context.Context, int64, time.Time, string) error {
+	r.writes.Add(1)
+	return nil
+}
+func (r *guardDeniedHandlerAccountRepo) SetOverloaded(context.Context, int64, time.Time) error {
+	r.writes.Add(1)
+	return nil
+}
+func (r *guardDeniedHandlerAccountRepo) SetSchedulable(context.Context, int64, bool) error {
+	r.writes.Add(1)
+	return nil
+}
+func (r *guardDeniedHandlerAccountRepo) UpdateExtra(context.Context, int64, map[string]any) error {
+	r.writes.Add(1)
+	return nil
+}
+
+type guardDeniedHandlerUsageRepo struct {
+	service.UsageLogRepository
+	writes atomic.Int64
+}
+
+func (r *guardDeniedHandlerUsageRepo) Create(context.Context, *service.UsageLog) (bool, error) {
+	r.writes.Add(1)
+	return true, nil
+}
+func (r *guardDeniedHandlerUsageRepo) CreateBestEffort(context.Context, *service.UsageLog) error {
+	r.writes.Add(1)
+	return nil
+}
+
+type guardDeniedHandlerUpstream struct {
+	service.HTTPUpstream
+	response   *http.Response
+	accountIDs []int64
+}
+
+func (u *guardDeniedHandlerUpstream) Do(_ *http.Request, _ string, id int64, _ int) (*http.Response, error) {
+	u.accountIDs = append(u.accountIDs, id)
+	return u.response, nil
+}
+
+type guardDeniedHandlerRecorder struct {
+	*httptest.ResponseRecorder
+	headers, bodies int
+}
+
+func (r *guardDeniedHandlerRecorder) WriteHeader(status int) {
+	r.headers++
+	r.ResponseRecorder.WriteHeader(status)
+}
+func (r *guardDeniedHandlerRecorder) Write(body []byte) (int, error) {
+	r.bodies++
+	return r.ResponseRecorder.Write(body)
+}
+
+func TestGuardDeniedAntigravityHTTPHandlers(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	// Model an egress BeforeHTTP denial, not an ingress/selection denial.
+	// Installing no global Guard ensures each test actually reaches httpUpstream.
+	prior := guard.Default()
+	guard.SetDefault(nil)
+	t.Cleanup(func() { guard.SetDefault(prior) })
+	for _, route := range []struct{ name, path, group, body string }{
+		{"MessagesClaude", "/v1/messages", service.PlatformAnthropic, `{"model":"claude-sonnet-4-5","max_tokens":16,"messages":[{"role":"user","content":"explain sorting"}]}`},
+		{"MessagesGemini", "/v1/messages", service.PlatformGemini, `{"model":"gemini-2.5-flash","max_tokens":16,"messages":[{"role":"user","content":"explain sorting"}]}`},
+		{"GeminiV1BetaModels", "/v1beta/models/gemini-2.5-flash:generateContent", service.PlatformGemini, `{"contents":[{"role":"user","parts":[{"text":"explain sorting"}]}]}`},
+		{"ChatCompletions", "/v1/chat/completions", service.PlatformAnthropic, `{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"explain sorting"}]}`},
+		{"Responses", "/v1/responses", service.PlatformAnthropic, `{"model":"claude-sonnet-4-5","input":"explain sorting"}`},
+	} {
+		for _, denial := range []struct {
+			status   int
+			category string
+		}{{403, "unofficial_client"}, {503, "account_quarantined"}} {
+			t.Run(fmt.Sprintf("%s/%d", route.name, denial.status), func(t *testing.T) {
+				groupID := int64(9601)
+				group := &service.Group{ID: groupID, Hydrated: true, Platform: route.group, Status: service.StatusActive, AllowMessagesDispatch: true}
+				available := true
+				account := &service.Account{ID: 9602, Name: "local-guard-handler", Platform: service.PlatformAntigravity, Type: service.AccountTypeOAuth, Status: service.StatusActive, Schedulable: true, Concurrency: 0, Priority: 1, GuardProxyAvailable: &available,
+					Credentials: map[string]any{"access_token": "fixture-token", "expires_at": time.Now().Add(time.Hour).Format(time.RFC3339), "project_id": "fixture-project"}, Extra: map[string]any{"mixed_scheduling": true}, AccountGroups: []service.AccountGroup{{AccountID: 9602, GroupID: groupID}}}
+				snapshot := service.NewSchedulerSnapshotService(&guardDeniedHandlerSnapshot{account: account}, nil, nil, nil, nil)
+				cfg := &config.Config{RunMode: config.RunModeSimple}
+				cfg.Default.RateMultiplier = 1
+				billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+				t.Cleanup(billing.Stop)
+				usage := &guardDeniedHandlerUsageRepo{}
+				accounts := &guardDeniedHandlerAccountRepo{}
+				gateway := service.NewGatewayService(accounts, &guardDeniedHandlerGroupRepo{group: group}, usage, nil, nil, nil, nil, nil, cfg, snapshot, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+				payload, err := json.Marshal(map[string]any{"error": map[string]any{"type": "guard_policy", "code": denial.category, "message": "request blocked by gateway policy: " + denial.category}})
+				require.NoError(t, err)
+				header := make(http.Header)
+				header.Set("Content-Type", "application/json")
+				header.Set(guard.LocalGuardDeniedHeader, denial.category)
+				if denial.status == 503 {
+					header.Set("Retry-After", "5")
+				}
+				upstream := &guardDeniedHandlerUpstream{response: &http.Response{StatusCode: denial.status, Header: header, Body: io.NopCloser(strings.NewReader(string(payload)))}}
+				agy := service.NewAntigravityGatewayService(accounts, nil, snapshot, service.NewAntigravityTokenProvider(accounts, nil, nil), nil, upstream, nil, nil)
+				pool := service.NewUsageRecordWorkerPoolWithOptions(service.UsageRecordWorkerPoolOptions{WorkerCount: 1, QueueSize: 1})
+				t.Cleanup(pool.Stop)
+				h := &GatewayHandler{gatewayService: gateway, antigravityGatewayService: agy, billingCacheService: billing, usageRecordWorkerPool: pool, cfg: cfg, maxAccountSwitches: 1, maxAccountSwitchesGemini: 1,
+					concurrencyHelper: NewConcurrencyHelper(service.NewConcurrencyService(nil), SSEPingFormatClaude, 0)}
+				h.geminiCompatService = service.NewGeminiMessagesCompatService(nil, nil, nil, nil, nil, nil, nil, nil, cfg)
+				engine := gin.New()
+				engine.Use(func(c *gin.Context) {
+					c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxkey.Group, group))
+					c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: 9603, UserID: 9604, GroupID: &groupID, Group: group, Status: service.StatusActive, User: &service.User{ID: 9604, Status: service.StatusActive, Balance: 100, Concurrency: 0}})
+					c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 9604, Concurrency: 0})
+					c.Next()
+				})
+				switch route.name {
+				case "MessagesClaude", "MessagesGemini":
+					engine.POST(route.path, h.Messages)
+				case "GeminiV1BetaModels":
+					engine.POST("/v1beta/models/*modelAction", h.GeminiV1BetaModels)
+				case "ChatCompletions":
+					engine.POST(route.path, h.ChatCompletions)
+				case "Responses":
+					engine.POST(route.path, h.Responses)
+				}
+				recorder := &guardDeniedHandlerRecorder{ResponseRecorder: httptest.NewRecorder()}
+				request := httptest.NewRequest(http.MethodPost, route.path, strings.NewReader(route.body))
+				request.Header.Set("Content-Type", "application/json")
+				require.NotPanics(t, func() { engine.ServeHTTP(recorder, request) })
+				pool.Stop() // Drain any accidental submission before checking write counts.
+				require.Equal(t, []int64{account.ID}, upstream.accountIDs, "must reach the AGY outbound boundary exactly once")
+				assert.Equal(t, denial.status, recorder.Code, recorder.Body.String())
+				assert.JSONEq(t, string(payload), recorder.Body.String())
+				assert.Equal(t, 1, recorder.headers)
+				assert.Equal(t, 1, recorder.bodies)
+				assert.Empty(t, recorder.Header().Get(guard.LocalGuardDeniedHeader))
+				if denial.status == 503 {
+					assert.Equal(t, "5", recorder.Header().Get("Retry-After"))
+				}
+				assert.Zero(t, pool.Stats().SubmittedTasks)
+				assert.Zero(t, usage.writes.Load())
+				assert.Zero(t, accounts.writes.Load())
+			})
+		}
+	}
 }
